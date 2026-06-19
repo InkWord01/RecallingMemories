@@ -1,0 +1,234 @@
+package com.recallingmemories.ui.profile
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Divider
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AboutScreen(onBackClick: () -> Unit = {}) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("关于拾忆") },
+                navigationIcon = {
+                    IconButton(onClick = onBackClick) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "返回")
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(24.dp)
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Spacer(modifier = Modifier.height(32.dp))
+
+            Icon(
+                imageVector = Icons.Default.Star,
+                contentDescription = null,
+                modifier = Modifier.size(72.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = "拾忆",
+                style = MaterialTheme.typography.headlineLarge
+            )
+
+            Text(
+                text = "RecallingMemories",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Text(
+                text = "基于时空的灵感与记忆捕捉工具",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
+            )
+
+            Text(
+                text = "打开就能写。一瞬间的想法，不会从指缝溜走。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+
+            Spacer(modifier = Modifier.height(32.dp))
+
+            HorizontalDivider()
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // 核心功能
+            SectionTitle(text = "核心功能")
+            FeatureItem(title = "极速记录", description = "打开即写，支持文字、语音、照片、视频")
+            FeatureItem(title = "时空锚点", description = "自动记录时间、地点，还原当下语境")
+            FeatureItem(title = "情绪标签", description = "5 种情绪选项，记录此刻心情")
+            FeatureItem(title = "标签系统", description = "自定义标签，方便分类管理")
+            FeatureItem(title = "时间轴", description = "按时间分组，回忆一目了然")
+            FeatureItem(title = "智能搜索", description = "全文检索，快速找到目标记忆")
+            FeatureItem(title = "精美卡片", description = "3 种模板，一键生成分享图片")
+            FeatureItem(title = "那年今日", description = "查看历史上的今天，重温回忆")
+            FeatureItem(title = "桌面小组件", description = "快速记录入口，不打断思绪")
+            FeatureItem(title = "数据导出", description = "支持 Markdown 和 PDF 导出")
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            HorizontalDivider()
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // 技术信息
+            SectionTitle(text = "技术信息")
+            InfoRow(label = "版本", value = "0.1.0 (Build 1)")
+            InfoRow(label = "最低系统", value = "Android 8.0 (API 26)")
+            InfoRow(label = "开发语言", value = "Kotlin + Jetpack Compose")
+            InfoRow(label = "架构", value = "MVVM + Clean Architecture")
+            InfoRow(label = "数据库", value = "Room Database")
+            InfoRow(label = "依赖注入", value = "Hilt")
+            InfoRow(label = "异步处理", value = "Coroutines + Flow")
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            HorizontalDivider()
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // 关于作者
+            SectionTitle(text = "关于作者")
+            Text(
+                text = "zizhi（字之）",
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = "一个相信「瞬间值得被留下」的工程师",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // 隐私声明
+            SectionTitle(text = "隐私声明")
+            Text(
+                text = "拾忆尊重您的隐私：\n\n" +
+                    "1. 所有数据仅存储在您的设备本地\n" +
+                    "2. 不上传任何用户数据到服务器\n" +
+                    "3. 位置信息可选，支持模糊定位\n" +
+                    "4. 不收集任何个人信息\n" +
+                    "5. 完全开源，代码透明",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Text(
+                text = "© 2026 zizhi（字之）",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+            )
+
+            Text(
+                text = "用 Kotlin 与 Jetpack Compose 构筑",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                modifier = Modifier.padding(top = 4.dp)
+            )
+
+            Spacer(modifier = Modifier.height(32.dp))
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+    )
+}
+
+@Composable
+private fun FeatureItem(title: String, description: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.width(80.dp)
+        )
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(80.dp)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium
+        )
+    }
+}

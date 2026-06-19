@@ -1,0 +1,36 @@
+package com.recallingmemories.data.db
+
+import com.recallingmemories.data.model.MemoryPersonCrossRef
+import com.recallingmemories.data.model.PersonEntity
+import androidx.room.*
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface PersonDao {
+    @Query("SELECT * FROM persons ORDER BY name ASC")
+    fun getAll(): Flow<List<PersonEntity>>
+
+    @Query("SELECT * FROM persons WHERE id = :id")
+    suspend fun getById(id: String): PersonEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(person: PersonEntity): Long
+
+    @Update
+    suspend fun update(person: PersonEntity)
+
+    @Delete
+    suspend fun delete(person: PersonEntity)
+
+    @Query("DELETE FROM persons WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertCrossRef(crossRef: MemoryPersonCrossRef)
+
+    @Query("DELETE FROM memory_person_cross_ref WHERE memoryId = :memoryId")
+    suspend fun deleteAllRefsForMemory(memoryId: String)
+
+    @Query("SELECT * FROM persons WHERE contactIdentifier = :identifier LIMIT 1")
+    suspend fun getByContactIdentifier(identifier: String): PersonEntity?
+}
