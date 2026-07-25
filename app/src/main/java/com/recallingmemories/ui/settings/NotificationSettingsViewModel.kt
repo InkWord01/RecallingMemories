@@ -34,12 +34,14 @@ class NotificationSettingsViewModel @Inject constructor(
     fun setDailyReminder(enabled: Boolean) {
         notificationSettingsService.setDailyReminder(enabled)
         _dailyReminderEnabled.value = enabled
-        // 每日记录提醒尚未实现具体调度，先持久化偏好，后续接入。
+        // 每日记录提醒：开则调度约 21 点提醒，关则取消。
+        if (enabled) workScheduler.scheduleDailyReminder() else workScheduler.cancelDailyReminder()
     }
 
     fun setWeeklyDigest(enabled: Boolean) {
         notificationSettingsService.setWeeklyDigest(enabled)
         _weeklyDigestEnabled.value = enabled
-        // 每周回顾尚未实现具体调度，先持久化偏好，后续接入。
+        // 每周回顾：开则调度每周日提醒，关则取消。
+        if (enabled) workScheduler.scheduleWeeklyDigest() else workScheduler.cancelWeeklyDigest()
     }
 }

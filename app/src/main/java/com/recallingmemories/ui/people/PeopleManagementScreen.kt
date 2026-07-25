@@ -1,7 +1,11 @@
 package com.recallingmemories.ui.people
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,9 +13,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -37,11 +43,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.recallingmemories.data.db.PersonWithMemoryCount
 import com.recallingmemories.data.model.PersonEntity
+import com.recallingmemories.ui.component.AvatarView
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -99,8 +107,9 @@ fun PeopleManagementScreen(
         PersonInputDialog(
             title = "添加人物",
             initialName = "",
-            onConfirm = { name ->
-                viewModel.addPerson(name)
+            initialAvatarPath = null,
+            onConfirm = { name, avatarPath ->
+                viewModel.addPerson(name, avatarPath)
                 showAddDialog = false
                 Toast.makeText(context, "已添加「$name」", Toast.LENGTH_SHORT).show()
             },
@@ -112,13 +121,14 @@ fun PeopleManagementScreen(
         PersonInputDialog(
             title = "编辑人物",
             initialName = personWithCount.name,
-            onConfirm = { name ->
+            initialAvatarPath = personWithCount.avatarPath,
+            onConfirm = { name, avatarPath ->
                 viewModel.updatePerson(PersonEntity(
                     id = personWithCount.id,
                     name = personWithCount.name,
                     contactIdentifier = personWithCount.contactIdentifier,
                     avatarPath = personWithCount.avatarPath
-                ), name)
+                ), name, avatarPath)
                 editingPerson = null
                 Toast.makeText(context, "已更新为「$name」", Toast.LENGTH_SHORT).show()
             },
@@ -176,11 +186,10 @@ private fun PersonItem(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = Icons.Default.Person,
-            contentDescription = null,
-            modifier = Modifier.height(24.dp),
-            tint = MaterialTheme.colorScheme.primary
+        AvatarView(
+            name = personWithCount.name,
+            imagePath = personWithCount.avatarPath,
+            modifier = Modifier.size(40.dp)
         )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -219,26 +228,59 @@ private fun PersonItem(
 private fun PersonInputDialog(
     title: String,
     initialName: String,
-    onConfirm: (String) -> Unit,
+    initialAvatarPath: String?,
+    onConfirm: (name: String, avatarPath: String?) -> Unit,
     onDismiss: () -> Unit
 ) {
     var name by remember { mutableStateOf(initialName) }
+    // null=未选新图（保留 initialAvatarPath）；选中后存为新文件路径。
+    var avatarPath by remember { mutableStateOf<String?>(initialAvatarPath) }
+    val context = LocalContext.current
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            // 把选中图片复制到 Attachments 目录，取文件名作为头像路径。
+            val saved = com.recallingmemories.service.AttachmentStore.saveFromUri(context, uri)
+            saved?.let { avatarPath = it.path }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("姓名") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                // 头像：点击选图
+                Box(
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .clickable { photoPicker.launch("image/*") },
+                    contentAlignment = Alignment.Center
+                ) {
+                    AvatarView(name = name.ifBlank { "?" }, imagePath = avatarPath, modifier = Modifier.size(72.dp))
+                }
+                Text(
+                    text = "点击头像更换",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("姓名") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         },
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(name) },
+                onClick = { onConfirm(name, avatarPath) },
                 enabled = name.isNotBlank()
             ) {
                 Text("确认")

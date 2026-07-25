@@ -47,5 +47,13 @@ class App : Application(), Configuration.Provider {
         if (notificationSettingsService.onThisDayEnabled) {
             workScheduler.scheduleDailyCheck()
         }
+        // 每日记录提醒按偏好调度（默认关）。
+        if (notificationSettingsService.dailyReminderEnabled) {
+            workScheduler.scheduleDailyReminder()
+        }
+        // 每周回顾按偏好调度（默认关）。
+        if (notificationSettingsService.weeklyDigestEnabled) {
+            workScheduler.scheduleWeeklyDigest()
+        }
     }
 }

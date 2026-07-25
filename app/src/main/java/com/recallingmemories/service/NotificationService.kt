@@ -19,6 +19,8 @@ class NotificationService @Inject constructor(
     companion object {
         const val CHANNEL_ID = "on_this_day"
         const val NOTIFICATION_ID = 1001
+        const val REMINDER_NOTIFICATION_ID = 1002
+        const val WEEKLY_DIGEST_NOTIFICATION_ID = 1003
         const val ACTION_VIEW_MEMORY = "com.recallingmemories.VIEW_MEMORY"
         const val EXTRA_MEMORY_ID = "memory_id"
     }
@@ -60,6 +62,64 @@ class NotificationService @Inject constructor(
 
         val notificationManager = context.getSystemService(NotificationManager::class.java)
         notificationManager.notify(NOTIFICATION_ID, notification)
+    }
+
+    /**
+     * 每日记录提醒：点击后打开记录页（deep link recallingmemories://record）。
+     * 用独立通知 id，避免与那年今日通知互相覆盖。
+     */
+    fun showReminderNotification(title: String, body: String) {
+        createNotificationChannel()
+
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            data = android.net.Uri.parse("recallingmemories://record")
+            setPackage(context.packageName)
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context, 1, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .build()
+
+        val notificationManager = context.getSystemService(NotificationManager::class.java)
+        notificationManager.notify(REMINDER_NOTIFICATION_ID, notification)
+    }
+
+    /**
+     * 每周回顾提醒：点击后打开时光页（deep link recallingmemories://on-this-day）。
+     * 用独立通知 id。
+     */
+    fun showWeeklyDigestNotification(title: String, body: String) {
+        createNotificationChannel()
+
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            data = android.net.Uri.parse("recallingmemories://on-this-day")
+            setPackage(context.packageName)
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context, 2, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .build()
+
+        val notificationManager = context.getSystemService(NotificationManager::class.java)
+        notificationManager.notify(WEEKLY_DIGEST_NOTIFICATION_ID, notification)
     }
 }
 

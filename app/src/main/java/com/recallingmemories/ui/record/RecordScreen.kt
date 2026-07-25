@@ -373,7 +373,17 @@ fun RecordScreen(
                         hint = "标记地点",
                         iconBackgroundColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f),
                         iconTint = MaterialTheme.colorScheme.secondary,
-                        onClick = { viewModel.captureSpacetimeAnchor() },
+                        onClick = {
+                            // 点击后给出反馈：正在获取 -> 成功显示地点 / 失败提示。
+                            Toast.makeText(context, "正在获取位置...", Toast.LENGTH_SHORT).show()
+                            viewModel.captureSpacetimeAnchor { loc ->
+                                Toast.makeText(
+                                    context,
+                                    if (loc != null) "已标记位置：$loc" else "未获取到位置，仅记录当前时间",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
                         modifier = Modifier.weight(1f)
                     )
                 }

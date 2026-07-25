@@ -225,15 +225,22 @@ class RecordViewModel @Inject constructor(
         persistDraft()
     }
 
-    fun captureSpacetimeAnchor() {
+    /**
+     * 捕获当前时间/位置作为时空锚点。
+     * @param onResult 定位完成后回调，返回最终 locationName（获取失败/无权限为 null），
+     *                 供 UI 给出"位置：xxx"或"未获取到位置"的反馈（原实现点击位置卡片无任何反馈）。
+     */
+    fun captureSpacetimeAnchor(onResult: ((String?) -> Unit)? = null) {
         viewModelScope.launch {
             val anchor = SpacetimeAnchor(timestamp = Date())
             spacetimeAnchor.value = anchor
 
+            var resolvedName: String? = null
             try {
                 val location = locationService.requestCurrentLocation()
                 location?.let {
                     val poi = locationService.reverseGeocode(it)
+                    resolvedName = poi
                     spacetimeAnchor.value = anchor.copy(
                         coordinate = Pair(it.latitude, it.longitude),
                         locationName = poi
@@ -243,6 +250,7 @@ class RecordViewModel @Inject constructor(
                 // Silent fail - location is optional
             }
             persistDraft()
+            onResult?.invoke(resolvedName)
         }
     }
 

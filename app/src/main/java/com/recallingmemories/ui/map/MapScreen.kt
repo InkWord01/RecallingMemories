@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Route
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -144,6 +145,8 @@ private fun MapContent(
     // LifecycleEventObserver 的 ON_CREATE 回调——进入该页面时生命周期已过 CREATED，
     // 观察者不会补发 ON_CREATE，原实现会让 mapView 永远为 null、地图不渲染。
     val mapView = remember { TextureMapView(context) }
+    // 轨迹还原：把各记忆点按时间连线。默认关，避免单点/少点时无意义连线干扰。
+    var showTrajectory by rememberSaveable { mutableStateOf(false) }
 
     // 首次进入若无定位权限，主动申请一次。用 LaunchedEffect 触发（不要在组合体里直接调
     // ActivityResultLauncher），requested 用 rememberSaveable 防止旋转后重弹。
@@ -219,8 +222,44 @@ private fun MapContent(
                         .build()
                     aMap.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, 80))
                 }
+
+                // 轨迹还原：按各 cluster 最早记忆时间升序连线，还原行走路线。
+                if (showTrajectory && clusters.size >= 2) {
+                    val ordered = clusters.sortedBy { cluster ->
+                        cluster.memories.minByOrNull { it.createdAt }?.createdAt
+                    }.map { LatLng(it.latitude, it.longitude) }
+                    if (ordered.size >= 2) {
+                        aMap.addPolyline(
+                            com.amap.api.maps.model.PolylineOptions()
+                                .addAll(ordered)
+                                .width(12f)
+                                .color(0xFF6C9CFF.toInt())
+                                .setDottedLine(false)
+                        )
+                    }
+                }
             }
         )
+
+        // 轨迹还原开关
+        FloatingActionButton(
+            onClick = { showTrajectory = !showTrajectory },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(16.dp),
+            containerColor = if (showTrajectory) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.surface
+            }
+        ) {
+            Icon(
+                imageVector = Icons.Default.Route,
+                contentDescription = "轨迹还原",
+                tint = if (showTrajectory) MaterialTheme.colorScheme.onPrimary
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
@@ -318,7 +357,7 @@ private fun EmptyMapState(
             description = "多次记录的地点连成专属路线",
             iconBackgroundColor = NightGoldPrimary.copy(alpha = 0.1f),
             iconTint = NightGoldPrimary,
-            onClick = { Toast.makeText(context, "功能开发中，敬请期待", Toast.LENGTH_SHORT).show() }
+            onClick = { Toast.makeText(context, "记录带位置的回忆后，地图右下角可开启路线连成专属轨迹", Toast.LENGTH_LONG).show() }
         )
 
         Spacer(modifier = Modifier.height(10.dp))

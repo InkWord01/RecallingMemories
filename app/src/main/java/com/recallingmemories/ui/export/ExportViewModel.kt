@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.recallingmemories.data.repository.MemoryRepository
 import com.recallingmemories.domain.mapper.MemoryMapper
+import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.service.MarkdownExporter
 import com.recallingmemories.service.PdfExporter
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -37,14 +38,39 @@ class ExportViewModel @Inject constructor(
     private val _exportResult = MutableStateFlow<ExportResult?>(null)
     val exportResult: StateFlow<ExportResult?> = _exportResult.asStateFlow()
 
+    // 导出日期范围（闭区间，毫秒）。null 表示不限制该侧。默认全量导出。
+    private val _startDate = MutableStateFlow<Long?>(null)
+    val startDate: StateFlow<Long?> = _startDate.asStateFlow()
+    private val _endDate = MutableStateFlow<Long?>(null)
+    val endDate: StateFlow<Long?> = _endDate.asStateFlow()
+
+    fun setStartDate(timestamp: Long?) { _startDate.value = timestamp }
+    fun setEndDate(timestamp: Long?) { _endDate.value = timestamp }
+    fun clearDateRange() { _startDate.value = null; _endDate.value = null }
+
+    /** 按当前日期范围加载并过滤记忆。 */
+    private suspend fun loadFilteredMemories(): List<Memory> {
+        val start = _startDate.value
+        val end = _endDate.value
+        return memoryRepository.getAllWithRelations().first()
+            .map { MemoryMapper.toDomain(it) }
+            .filter { mem ->
+                val t = mem.createdAt.time
+                (start == null || t >= start) && (end == null || t <= end)
+            }
+    }
+
     fun exportMarkdown() {
         viewModelScope.launch {
             _isExporting.value = true
             try {
                 // 用 first() 只取一次最新数据，避免对热 Flow collect 永久挂起、
                 // 每次 DB 变动都重复写文件。
-                val memories = memoryRepository.getAllWithRelations().first()
-                    .map { MemoryMapper.toDomain(it) }
+                val memories = loadFilteredMemories()
+                if (memories.isEmpty()) {
+                    _exportResult.value = ExportResult(success = false, message = "所选范围内没有可导出的记忆")
+                    return@launch
+                }
                 val markdown = markdownExporter.export(memories)
 
                 val fileName = "拾忆导出_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())}.md"
@@ -71,8 +97,11 @@ class ExportViewModel @Inject constructor(
         viewModelScope.launch {
             _isExporting.value = true
             try {
-                val memories = memoryRepository.getAllWithRelations().first()
-                    .map { MemoryMapper.toDomain(it) }
+                val memories = loadFilteredMemories()
+                if (memories.isEmpty()) {
+                    _exportResult.value = ExportResult(success = false, message = "所选范围内没有可导出的记忆")
+                    return@launch
+                }
                 val markdown = markdownExporter.export(memories)
 
                 val fileName = "拾忆导出_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())}.md"
@@ -112,8 +141,11 @@ class ExportViewModel @Inject constructor(
         viewModelScope.launch {
             _isExporting.value = true
             try {
-                val memories = memoryRepository.getAllWithRelations().first()
-                    .map { MemoryMapper.toDomain(it) }
+                val memories = loadFilteredMemories()
+                if (memories.isEmpty()) {
+                    _exportResult.value = ExportResult(success = false, message = "所选范围内没有可导出的记忆")
+                    return@launch
+                }
                 val pdfPath = pdfExporter.export(memories)
 
                 _exportResult.value = if (pdfPath != null) {

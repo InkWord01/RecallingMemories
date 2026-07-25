@@ -79,13 +79,13 @@ fun NotificationSettingsScreen(
             SectionHeader(title = "日常提醒")
             SettingToggleItem(
                 title = "每日记录提醒",
-                subtitle = "每天固定时间提醒你记录（即将推出）",
+                subtitle = "每晚 21 点提醒你记录此刻",
                 checked = dailyReminderEnabled,
                 onCheckedChange = viewModel::setDailyReminder
             )
             SettingToggleItem(
                 title = "每周回顾",
-                subtitle = "每周日发送本周回顾（即将推出）",
+                subtitle = "每周日提醒回顾本周记忆",
                 checked = weeklyDigestEnabled,
                 onCheckedChange = viewModel::setWeeklyDigest
             )

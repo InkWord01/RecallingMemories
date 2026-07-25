@@ -40,23 +40,33 @@ class PeopleManagementViewModel @Inject constructor(
         }
     }
 
-    fun addPerson(name: String) {
+    fun addPerson(name: String, avatarPath: String? = null) {
         if (name.isBlank()) return
         viewModelScope.launch {
-            personRepository.insert(PersonEntity(name = name.trim()))
+            personRepository.insert(PersonEntity(name = name.trim(), avatarPath = avatarPath))
         }
     }
 
     fun deletePerson(person: PersonEntity) {
         viewModelScope.launch {
+            // 删除人物时一并清理头像文件。
+            person.avatarPath?.let { com.recallingmemories.service.AttachmentStore.deleteFile(it) }
             personRepository.delete(person)
         }
     }
 
-    fun updatePerson(person: PersonEntity, newName: String) {
+    /**
+     * 更新人物。newAvatarPath 为 null 时保留原头像；传空串 "" 表示清除头像。
+     */
+    fun updatePerson(person: PersonEntity, newName: String, newAvatarPath: String? = null) {
         if (newName.isBlank()) return
         viewModelScope.launch {
-            personRepository.update(person.copy(name = newName.trim()))
+            val resolvedAvatar = when {
+                newAvatarPath == null -> person.avatarPath // 保留原头像
+                newAvatarPath.isEmpty() -> null            // 清除头像
+                else -> newAvatarPath
+            }
+            personRepository.update(person.copy(name = newName.trim(), avatarPath = resolvedAvatar))
         }
     }
 }
