@@ -425,7 +425,7 @@ private fun ReadContent(mem: Memory, onImageClick: (ByteArray) -> Unit = {}) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             mem.people.forEach { person ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    AvatarView(name = person.name, modifier = Modifier.size(48.dp))
+                    AvatarView(name = person.name, imagePath = person.avatarPath, modifier = Modifier.size(48.dp))
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(text = person.name, style = MaterialTheme.typography.labelMedium)
                 }

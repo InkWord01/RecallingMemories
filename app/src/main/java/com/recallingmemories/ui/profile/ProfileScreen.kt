@@ -1,6 +1,5 @@
 package com.recallingmemories.ui.profile
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +25,8 @@ import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,10 +35,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,16 +76,33 @@ fun ProfileScreen(
     val currentTheme by ThemeManager.currentTheme.collectAsState()
     val onThisDayCount by onThisDayViewModel.todayMatchCount.collectAsState()
     val peopleCount by peopleViewModel.people.collectAsState()
-    val context = LocalContext.current
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
+        var showMoreMenu by remember { mutableStateOf(false) }
         RecordHeader(
-            onMoreClick = {
-                Toast.makeText(context, "更多选项", Toast.LENGTH_SHORT).show()
+            onMoreClick = { showMoreMenu = true },
+            moreContent = {
+                DropdownMenu(
+                    expanded = showMoreMenu,
+                    onDismissRequest = { showMoreMenu = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("主题设置") },
+                        onClick = { showMoreMenu = false; onThemeSettingsClick() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("帮助中心") },
+                        onClick = { showMoreMenu = false; onHelpCenterClick() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("关于拾忆") },
+                        onClick = { showMoreMenu = false; onAboutClick() }
+                    )
+                }
             }
         )
 
@@ -93,11 +113,11 @@ fun ProfileScreen(
                 .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.md),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.lg)
         ) {
-            // 用户卡片
+            // 用户卡片：点击查看关于
             UserCard(
                 userName = "拾忆用户",
                 subtitle = "本地存储",
-                onClick = { }
+                onClick = onAboutClick
             )
 
             // 回忆

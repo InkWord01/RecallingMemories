@@ -345,8 +345,39 @@ fun RecordScreen(
                 }
             }
 
-            // 心情滑块
+            // 心情
             Spacer(modifier = Modifier.height(22.dp))
+            SectionLabel(title = "心情")
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                viewModel.moodOptions.forEach { mood ->
+                    val selected = selectedMood == mood
+                    Surface(
+                        onClick = { viewModel.toggleMood(mood) },
+                        shape = RoundedCornerShape(AppRadius.chip),
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        },
+                        contentColor = if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    ) {
+                        Text(
+                            text = mood,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            // 心情滑块
+            Spacer(modifier = Modifier.height(16.dp))
             MoodSlider(
                 moodScore = moodScore,
                 onMoodChanged = { viewModel.updateMoodScore(it) }
@@ -449,7 +480,12 @@ fun RecordScreen(
                     attachments = attachments.map { it.toDomainAttachment() },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(if (attachments.size == 1) 220.dp else 180.dp)
+                        .height(if (attachments.size == 1) 220.dp else 180.dp),
+                    onRemoveClick = { domainAttachment ->
+                        // 按 id 找回对应的实体并删除（含磁盘文件）。
+                        attachments.firstOrNull { it.id.toString() == domainAttachment.id.toString() }
+                            ?.let { viewModel.removeAttachment(it) }
+                    }
                 )
             }
 

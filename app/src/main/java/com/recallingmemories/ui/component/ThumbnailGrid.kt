@@ -12,9 +12,11 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,7 +37,8 @@ import com.recallingmemories.service.AttachmentStore
 fun ThumbnailGrid(
     attachments: List<Attachment>,
     modifier: Modifier = Modifier,
-    onThumbnailClick: ((Attachment) -> Unit)? = null
+    onThumbnailClick: ((Attachment) -> Unit)? = null,
+    onRemoveClick: ((Attachment) -> Unit)? = null
 ) {
     val columns = when {
         attachments.isEmpty() -> 1
@@ -48,12 +51,15 @@ fun ThumbnailGrid(
         columns = GridCells.Fixed(columns),
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        // 让网格自行滚动，避免被外层 verticalScroll 嵌套时高度坍缩。
+        userScrollEnabled = false
     ) {
         items(attachments.take(9)) { attachment ->
             ThumbnailItem(
                 attachment = attachment,
-                onClick = { onThumbnailClick?.invoke(attachment) }
+                onClick = { onThumbnailClick?.invoke(attachment) },
+                onRemoveClick = onRemoveClick?.let { { it(attachment) } }
             )
         }
     }
@@ -62,7 +68,8 @@ fun ThumbnailGrid(
 @Composable
 private fun ThumbnailItem(
     attachment: Attachment,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onRemoveClick: (() -> Unit)? = null
 ) {
     var imageData by remember { mutableStateOf<ByteArray?>(null) }
 
@@ -94,6 +101,27 @@ private fun ThumbnailItem(
                 tint = Color.White,
                 modifier = Modifier.size(32.dp)
             )
+        }
+
+        // 删除按钮：onRemoveClick 非空时显示，点 ✕ 移除该附件。
+        if (onRemoveClick != null) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = Color(0xCC000000),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(22.dp)
+                    .clickable(onClick = onRemoveClick)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "删除附件",
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
         }
     }
 }
