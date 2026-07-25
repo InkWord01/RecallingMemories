@@ -4,7 +4,60 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- 忆字字形原始包围盒约 x:[-158,912] y:[-158,781]（宽1070 高939）。
+         自适应图标安全区为中心 72dp（关键内容应落在 21~87 内）。
+         缩放至 60dp 宽居中：scale≈0.056，translate 使字形中心(377,311.5)落到画布中心(54,54)。 -->
+    <group
+        android:translateX="33"
+        android:translateY="37"
+        android:scaleX="0.056"
+        android:scaleY="0.056">
+        <path
+            android:fillColor="#D4A053"
+            android:pathData="M256 558Q396 501 396 444Q396 427 387.5 414.0Q379 401 369.0 401.0Q359 401 353.0 409.5Q347 418 338 438Q314 493 256 543V70Q256 -26 258.0 -73.5Q260 -121 260 -124Q260 -142 239.5 -150.0Q219 -158 215 -158Q206 -158 206.0 -144.5Q206 -131 207.5 -70.5Q209 -10 209 72V642Q209 706 205 781L278 745Q291 739 291.0 735.5Q291 732 279 726L256 714ZM912 151Q912 63 919.0 34.5Q926 6 949 -10Q956 -15 956.0 -20.5Q956 -26 944.0 -46.5Q932 -67 907.5 -77.0Q883 -87 820.0 -89.0Q757 -91 681.5 -91.0Q606 -91 564.0 -90.0Q522 -89 500.0 -84.0Q478 -79 462.0 -70.5Q446 -62 435.5 -49.5Q425 -37 420.5 -22.0Q416 -7 416 11Q416 65 487.5 192.5Q559 320 771 645L465 638Q429 636 400 625L372 662Q417 658 442 659L764 667L804 714L859 653Q864 647 864.0 643.0Q864 639 850.5 636.0Q837 633 821.5 624.0Q806 615 791 591L685 427Q593 286 549.5 210.0Q506 134 485.5 87.0Q465 40 465 15Q465 -28 504.5 -39.5Q544 -51 646.0 -51.0Q748 -51 798.0 -48.0Q848 -45 858.5 -38.5Q869 -32 876.0 -21.0Q883 -10 888.0 23.5Q893 57 896 151ZM143 542Q146 501 146 468Q146 374 120.0 339.5Q94 305 67.0 305.0Q40 305 40 324Q40 342 69.5 371.5Q99 401 112.5 449.0Q126 497 129 543Z" />
+    </group>
+
+    <!-- Bottom decorative line -->
+    <path
+        android:strokeColor="#D4A053"
+        android:strokeWidth="0.6"
+        android:pathData="M40,84 L68,84"
+        android:strokeAlpha="0.4" />
+
+    <!-- Top-left dot decoration -->
+    <path
+        android:fillColor="#D4A053"
+        android:pathData="M20,20 m-1,0 a1,1 0 1,1 2,0 a1,1 0 1,1 -2,0"
+        android:fillAlpha="0.2" />
+
+    <!-- Bottom warm glow (simulated with multiple ovals) -->
+    <path
+        android:fillColor="#D4A053"
+        android:pathData="M54,91.8 m-37.8,0 a37.8,37.8 0 1,1 75.6,0 a37.8,37.8 0 1,1 -75.6,0"
+        android:fillAlpha="0.08" />
+    <path
+        android:fillColor="#D4A053"
+        android:pathData="M54,91.8 m-24,0 a24,24 0 1,1 48,0 a24,24 0 1,1 -48,0"
+        android:fillAlpha="0.12" />
+    <path
+        android:fillColor="#D4A053"
+        android:pathData="M54,91.8 m-12,0 a12,12 0 1,1 24,0 a12,12 0 1,1 -24,0"
+        android:fillAlpha="0.15" />
+
+    <!-- Top subtle glow -->
+    <path
+        android:fillColor="#D4A053"
+        android:pathData="M37.8,16.2 m-27,0 a27,27 0 1,1 54,0 a27,27 0 1,1 -54,0"
+        android:fillAlpha="0.04" />
+    <path
+        android:fillColor="#D4A053"
+        android:pathData="M37.8,16.2 m-15,0 a15,15 0 1,1 30,0 a15,15 0 1,1 -30,0"
+        android:fillAlpha="0.06" />
+
+    <!-- Top highlight bar (glass effect) -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M54,30 L58,42 L70,42 L60,50 L64,62 L54,54 L44,62 L48,50 L38,42 L50,42 Z" />
+        android:pathData="M0,0 L108,0 L108,37.8 L0,37.8 Z"
+        android:fillAlpha="0.04" />
 </vector>

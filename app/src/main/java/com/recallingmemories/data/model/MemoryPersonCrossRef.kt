@@ -2,10 +2,15 @@ package com.recallingmemories.data.model
 
 import androidx.room.Entity
 import androidx.room.ForeignKey
+import androidx.room.Index
 
 @Entity(
     tableName = "memory_person_cross_ref",
     primaryKeys = ["memoryId", "personId"],
+    indices = [
+        Index(value = ["memoryId"]),
+        Index(value = ["personId"])
+    ],
     foreignKeys = [
         ForeignKey(
             entity = MemoryEntity::class,

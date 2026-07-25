@@ -11,6 +11,19 @@ import java.util.Date
 import java.util.UUID
 
 object MemoryMapper {
+
+    // 标签以逗号分隔存库；为避免标签自身含逗号破坏解析，存入时把标签内的逗号
+    // 替换为全角逗号，读取时不再还原（全角逗号在展示上几乎无差异，但保证结构稳定）。
+    private const val TAG_SEPARATOR = ","
+
+    private fun encodeTags(tags: List<String>): String =
+        tags.map { it.trim().replace(",", "，") }
+            .filter { it.isNotBlank() }
+            .joinToString(TAG_SEPARATOR)
+
+    private fun decodeTags(raw: String?): List<String> =
+        raw?.split(TAG_SEPARATOR)?.map { it.trim() }?.filter { it.isNotBlank() } ?: emptyList()
+
     fun toDomain(entity: MemoryWithRelations): Memory {
         return Memory(
             id = UUID.fromString(entity.memory.id),
@@ -21,7 +34,7 @@ object MemoryMapper {
             longitude = entity.memory.longitude,
             weatherIcon = entity.memory.weatherIcon,
             moodTag = entity.memory.moodTag,
-            tags = entity.memory.tags.split(",").filter { it.isNotBlank() },
+            tags = decodeTags(entity.memory.tags),
             people = entity.people.map { toDomain(it) },
             attachments = entity.attachments.map { toDomain(it) }
         )
@@ -37,7 +50,7 @@ object MemoryMapper {
             longitude = entity.longitude,
             weatherIcon = entity.weatherIcon,
             moodTag = entity.moodTag,
-            tags = entity.tags.split(",").filter { it.isNotBlank() }
+            tags = decodeTags(entity.tags)
         )
     }
 
@@ -71,7 +84,7 @@ object MemoryMapper {
             longitude = domain.longitude,
             weatherIcon = domain.weatherIcon,
             moodTag = domain.moodTag,
-            tags = domain.tags.joinToString(",")
+            tags = encodeTags(domain.tags)
         )
     }
 

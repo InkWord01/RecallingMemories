@@ -1,6 +1,5 @@
 package com.recallingmemories.ui.share
 
-import android.content.Intent
 import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.compose.foundation.Image
@@ -17,7 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.recallingmemories.service.ShareCardRenderer
+import com.recallingmemories.service.ShareSheetHelper
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,13 +61,28 @@ fun ShareComposerScreen(
         }
     }
 
+    fun shareViaSystem(title: String = "分享到") {
+        renderedImage?.let { data ->
+            val ok = ShareSheetHelper.shareImage(
+                context = context,
+                imageData = data,
+                title = title
+            )
+            if (!ok) {
+                Toast.makeText(context, "暂无可分享的内容", Toast.LENGTH_SHORT).show()
+            }
+        } ?: run {
+            Toast.makeText(context, "卡片生成中，请稍候", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("分享卡片") },
                 navigationIcon = {
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "关闭")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "关闭")
                     }
                 }
             )
@@ -138,39 +153,18 @@ fun ShareComposerScreen(
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // WeChat share buttons (placeholder)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                // 统一走系统分享面板：可分享到微信、QQ、微博等任意支持图片的目标 App。
+                Button(
+                    onClick = { shareViaSystem() },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary
+                    )
                 ) {
-                    Button(
-                        onClick = { /* TODO: Share to WeChat friend */ },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = com.recallingmemories.ui.theme.WeChatGreen
-                        )
-                    ) {
-                        Text("好友")
-                    }
-                    Button(
-                        onClick = { /* TODO: Share to WeChat timeline */ },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = com.recallingmemories.ui.theme.WeChatGreen
-                        )
-                    ) {
-                        Text("朋友圈")
-                    }
-                    Button(
-                        onClick = { /* TODO: Share to WeChat favorite */ },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = com.recallingmemories.ui.theme.WeChatGreen
-                        )
-                    ) {
-                        Text("收藏")
-                    }
+                    Text("分享到…")
                 }
+
+                Spacer(modifier = Modifier.height(4.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -178,27 +172,24 @@ fun ShareComposerScreen(
                 ) {
                     OutlinedButton(
                         onClick = {
-                            // TODO: Save to album
-                            Toast.makeText(context, "已保存到相册", Toast.LENGTH_SHORT).show()
+                            // 真正写入系统相册 MediaStore（Pictures/拾忆分享），而非弹分享面板
+                            val data = renderedImage
+                            if (data == null) {
+                                Toast.makeText(context, "卡片生成中，请稍候", Toast.LENGTH_SHORT).show()
+                            } else {
+                                val ok = ShareSheetHelper.saveToGallery(context, data)
+                                ShareSheetHelper.toastSaveResult(context, ok)
+                            }
                         },
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("保存到相册")
                     }
-                    Button(
-                        onClick = {
-                            // System share
-                            renderedImage?.let { data ->
-                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "image/jpeg"
-                                    putExtra(Intent.EXTRA_STREAM, data)
-                                }
-                                context.startActivity(Intent.createChooser(shareIntent, "分享到"))
-                            }
-                        },
+                    OutlinedButton(
+                        onClick = { shareViaSystem() },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("更多")
+                        Text("更多方式")
                     }
                 }
             }

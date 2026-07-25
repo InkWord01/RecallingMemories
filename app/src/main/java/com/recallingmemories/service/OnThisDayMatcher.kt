@@ -22,11 +22,20 @@ class OnThisDayMatcher @Inject constructor() {
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
 
+        // 非闰年 2-28 额外匹配 2-29 的记忆（闰年 2-29 无对应日）。
+        val matchFeb29 = targetMonth == Calendar.FEBRUARY && targetDay == 28 &&
+            !isLeapYear(cal.get(Calendar.YEAR))
+
         return memories.filter { memory ->
             val memCal = Calendar.getInstance().apply { time = memory.createdAt }
-            memCal.get(Calendar.MONTH) == targetMonth &&
-                memCal.get(Calendar.DAY_OF_MONTH) == targetDay &&
-                memory.createdAt.time < targetStart
+            val sameDay = memCal.get(Calendar.MONTH) == targetMonth &&
+                memCal.get(Calendar.DAY_OF_MONTH) == targetDay
+            val isFeb29 = memCal.get(Calendar.MONTH) == Calendar.FEBRUARY &&
+                memCal.get(Calendar.DAY_OF_MONTH) == 29
+            (sameDay || (matchFeb29 && isFeb29)) && memory.createdAt.time < targetStart
         }.sortedByDescending { it.createdAt }
     }
+
+    private fun isLeapYear(year: Int): Boolean =
+        (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
 }

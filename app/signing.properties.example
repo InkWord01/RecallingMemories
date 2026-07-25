@@ -1,0 +1,4 @@
+storeFile=local-test-release.jks
+storePassword=replace-with-store-password
+keyAlias=recallingmemories-local-test
+keyPassword=replace-with-key-password

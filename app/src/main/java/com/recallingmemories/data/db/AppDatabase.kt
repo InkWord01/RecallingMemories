@@ -3,6 +3,8 @@ package com.recallingmemories.data.db
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.recallingmemories.data.model.AttachmentEntity
 import com.recallingmemories.data.model.MemoryEntity
 import com.recallingmemories.data.model.MemoryPersonCrossRef
@@ -15,7 +17,7 @@ import com.recallingmemories.data.model.PersonEntity
         AttachmentEntity::class,
         MemoryPersonCrossRef::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -23,4 +25,17 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun memoryDao(): MemoryDao
     abstract fun personDao(): PersonDao
     abstract fun attachmentDao(): AttachmentDao
+
+    companion object {
+        /**
+         * v1 → v2：为 memory_person_cross_ref 的 personId / memoryId 建立索引，
+         * 避免关联查询时的全表扫描，并满足外键列需建索引的建议。
+         */
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_memory_person_cross_ref_memoryId` ON `memory_person_cross_ref` (`memoryId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_memory_person_cross_ref_personId` ON `memory_person_cross_ref` (`personId`)")
+            }
+        }
+    }
 }

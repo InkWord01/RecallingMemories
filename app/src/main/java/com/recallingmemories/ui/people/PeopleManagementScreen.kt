@@ -1,5 +1,6 @@
 package com.recallingmemories.ui.people
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,7 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
@@ -36,8 +37,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.recallingmemories.data.db.PersonWithMemoryCount
 import com.recallingmemories.data.model.PersonEntity
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -46,9 +49,11 @@ fun PeopleManagementScreen(
     onBackClick: () -> Unit = {},
     viewModel: PeopleManagementViewModel = hiltViewModel()
 ) {
-    val people by viewModel.people.collectAsState()
+    val peopleWithCount by viewModel.peopleWithCount.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
-    var editingPerson by remember { mutableStateOf<PersonEntity?>(null) }
+    var editingPerson by remember { mutableStateOf<PersonWithMemoryCount?>(null) }
+    var pendingDelete by remember { mutableStateOf<PersonWithMemoryCount?>(null) }
+    val context = LocalContext.current
 
     Scaffold(
         topBar = {
@@ -56,7 +61,7 @@ fun PeopleManagementScreen(
                 title = { Text("人物管理") },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 }
             )
@@ -67,7 +72,7 @@ fun PeopleManagementScreen(
             }
         }
     ) { innerPadding ->
-        if (people.isEmpty()) {
+        if (peopleWithCount.isEmpty()) {
             EmptyPeopleView(
                 modifier = Modifier
                     .fillMaxSize()
@@ -79,11 +84,11 @@ fun PeopleManagementScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                items(people) { person ->
+                items(peopleWithCount) { personWithCount ->
                     PersonItem(
-                        person = person,
-                        onEdit = { editingPerson = person },
-                        onDelete = { viewModel.deletePerson(person) }
+                        personWithCount = personWithCount,
+                        onEdit = { editingPerson = personWithCount },
+                        onDelete = { pendingDelete = personWithCount }
                     )
                 }
             }
@@ -97,27 +102,71 @@ fun PeopleManagementScreen(
             onConfirm = { name ->
                 viewModel.addPerson(name)
                 showAddDialog = false
+                Toast.makeText(context, "已添加「$name」", Toast.LENGTH_SHORT).show()
             },
             onDismiss = { showAddDialog = false }
         )
     }
 
-    editingPerson?.let { person ->
+    editingPerson?.let { personWithCount ->
         PersonInputDialog(
             title = "编辑人物",
-            initialName = person.name,
+            initialName = personWithCount.name,
             onConfirm = { name ->
-                viewModel.updatePerson(person, name)
+                viewModel.updatePerson(PersonEntity(
+                    id = personWithCount.id,
+                    name = personWithCount.name,
+                    contactIdentifier = personWithCount.contactIdentifier,
+                    avatarPath = personWithCount.avatarPath
+                ), name)
                 editingPerson = null
+                Toast.makeText(context, "已更新为「$name」", Toast.LENGTH_SHORT).show()
             },
             onDismiss = { editingPerson = null }
+        )
+    }
+
+    pendingDelete?.let { personWithCount ->
+        // 删除是破坏性操作且会级联移除记忆中的人物关联，需二次确认。
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("删除人物") },
+            text = {
+                val count = personWithCount.memoryCount
+                Text(
+                    if (count > 0) {
+                        "「${personWithCount.name}」关联了 $count 条记忆，删除后这些记忆中的人物标记将一并移除。确定删除吗？"
+                    } else {
+                        "确定删除「${personWithCount.name}」吗？"
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deletePerson(PersonEntity(
+                        id = personWithCount.id,
+                        name = personWithCount.name,
+                        contactIdentifier = personWithCount.contactIdentifier,
+                        avatarPath = personWithCount.avatarPath
+                    ))
+                    Toast.makeText(context, "已删除 ${personWithCount.name}", Toast.LENGTH_SHORT).show()
+                    pendingDelete = null
+                }) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text("取消")
+                }
+            }
         )
     }
 }
 
 @Composable
 private fun PersonItem(
-    person: PersonEntity,
+    personWithCount: PersonWithMemoryCount,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -134,11 +183,17 @@ private fun PersonItem(
             tint = MaterialTheme.colorScheme.primary
         )
         Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = person.name,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f)
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = personWithCount.name,
+                style = MaterialTheme.typography.bodyLarge
+            )
+            Text(
+                text = "关联 ${personWithCount.memoryCount} 条记忆",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         IconButton(onClick = onEdit) {
             Text(
                 text = "编辑",

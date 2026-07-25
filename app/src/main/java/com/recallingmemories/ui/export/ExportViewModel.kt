@@ -15,6 +15,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
@@ -40,28 +41,27 @@ class ExportViewModel @Inject constructor(
         viewModelScope.launch {
             _isExporting.value = true
             try {
-                val entities = memoryRepository.getAllWithRelations()
-                entities.collect { entityList ->
-                    val memories = entityList.map { MemoryMapper.toDomain(it) }
-                    val markdown = markdownExporter.export(memories)
+                // 用 first() 只取一次最新数据，避免对热 Flow collect 永久挂起、
+                // 每次 DB 变动都重复写文件。
+                val memories = memoryRepository.getAllWithRelations().first()
+                    .map { MemoryMapper.toDomain(it) }
+                val markdown = markdownExporter.export(memories)
 
-                    val fileName = "拾忆导出_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())}.md"
-                    val file = File(context.filesDir, "exports").apply { mkdirs() }
-                    val exportFile = File(file, fileName)
-                    exportFile.writeText(markdown)
+                val fileName = "拾忆导出_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())}.md"
+                val exportFile = File(File(context.filesDir, "exports").apply { mkdirs() }, fileName)
+                exportFile.writeText(markdown)
 
-                    _exportResult.value = ExportResult(
-                        success = true,
-                        message = "导出成功",
-                        filePath = exportFile.absolutePath
-                    )
-                    _isExporting.value = false
-                }
+                _exportResult.value = ExportResult(
+                    success = true,
+                    message = "导出成功",
+                    filePath = exportFile.absolutePath
+                )
             } catch (e: Exception) {
                 _exportResult.value = ExportResult(
                     success = false,
                     message = "导出失败: ${e.message}"
                 )
+            } finally {
                 _isExporting.value = false
             }
         }
@@ -71,41 +71,38 @@ class ExportViewModel @Inject constructor(
         viewModelScope.launch {
             _isExporting.value = true
             try {
-                val entities = memoryRepository.getAllWithRelations()
-                entities.collect { entityList ->
-                    val memories = entityList.map { MemoryMapper.toDomain(it) }
-                    val markdown = markdownExporter.export(memories)
+                val memories = memoryRepository.getAllWithRelations().first()
+                    .map { MemoryMapper.toDomain(it) }
+                val markdown = markdownExporter.export(memories)
 
-                    val fileName = "拾忆导出_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())}.md"
-                    val file = File(context.filesDir, "exports").apply { mkdirs() }
-                    val exportFile = File(file, fileName)
-                    exportFile.writeText(markdown)
+                val fileName = "拾忆导出_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())}.md"
+                val exportFile = File(File(context.filesDir, "exports").apply { mkdirs() }, fileName)
+                exportFile.writeText(markdown)
 
-                    val uri = FileProvider.getUriForFile(
-                        context,
-                        "${context.packageName}.fileprovider",
-                        exportFile
-                    )
+                val uri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    exportFile
+                )
 
-                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/markdown"
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    context.startActivity(Intent.createChooser(shareIntent, "分享到"))
-
-                    _exportResult.value = ExportResult(
-                        success = true,
-                        message = "分享成功",
-                        filePath = exportFile.absolutePath
-                    )
-                    _isExporting.value = false
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/markdown"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
+                context.startActivity(Intent.createChooser(shareIntent, "分享到"))
+
+                _exportResult.value = ExportResult(
+                    success = true,
+                    message = "分享成功",
+                    filePath = exportFile.absolutePath
+                )
             } catch (e: Exception) {
                 _exportResult.value = ExportResult(
                     success = false,
                     message = "分享失败: ${e.message}"
                 )
+            } finally {
                 _isExporting.value = false
             }
         }
@@ -115,30 +112,21 @@ class ExportViewModel @Inject constructor(
         viewModelScope.launch {
             _isExporting.value = true
             try {
-                val entities = memoryRepository.getAllWithRelations()
-                entities.collect { entityList ->
-                    val memories = entityList.map { MemoryMapper.toDomain(it) }
-                    val pdfPath = pdfExporter.export(memories)
+                val memories = memoryRepository.getAllWithRelations().first()
+                    .map { MemoryMapper.toDomain(it) }
+                val pdfPath = pdfExporter.export(memories)
 
-                    if (pdfPath != null) {
-                        _exportResult.value = ExportResult(
-                            success = true,
-                            message = "PDF 导出成功",
-                            filePath = pdfPath
-                        )
-                    } else {
-                        _exportResult.value = ExportResult(
-                            success = false,
-                            message = "PDF 导出失败"
-                        )
-                    }
-                    _isExporting.value = false
+                _exportResult.value = if (pdfPath != null) {
+                    ExportResult(success = true, message = "PDF 导出成功", filePath = pdfPath)
+                } else {
+                    ExportResult(success = false, message = "PDF 导出失败")
                 }
             } catch (e: Exception) {
                 _exportResult.value = ExportResult(
                     success = false,
                     message = "PDF 导出失败: ${e.message}"
                 )
+            } finally {
                 _isExporting.value = false
             }
         }
@@ -146,6 +134,29 @@ class ExportViewModel @Inject constructor(
 
     fun clearResult() {
         _exportResult.value = null
+    }
+
+    /**
+     * 分享已导出的文件（不再重复导出）。供导出结果卡片上的「分享」按钮调用。
+     * 根据扩展名选择 MIME 类型。
+     */
+    fun shareFile(filePath: String) {
+        val file = File(filePath)
+        if (!file.exists()) return
+        val mime = when (file.extension.lowercase()) {
+            "pdf" -> "application/pdf"
+            "md" -> "text/markdown"
+            else -> "*/*"
+        }
+        runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = mime
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(shareIntent, "分享到"))
+        }
     }
 }
 

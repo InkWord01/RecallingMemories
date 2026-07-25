@@ -4,6 +4,7 @@ import com.recallingmemories.data.db.AttachmentDao
 import com.recallingmemories.data.model.AttachmentEntity
 import com.recallingmemories.service.AttachmentStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -36,10 +37,10 @@ class AttachmentRepository @Inject constructor(
     }
 
     suspend fun deleteByMemoryId(memoryId: String) {
-        attachmentDao.getByMemoryId(memoryId).collect { attachments ->
-            attachments.forEach { attachment ->
-                AttachmentStore.deleteFile(attachment.path)
-            }
+        // 用 first() 只取一次，避免对热 Flow collect 永久挂起（原实现里下面的
+        // deleteByMemoryId 永远到不了，且文件不会被删除）。
+        attachmentDao.getByMemoryId(memoryId).first().forEach { attachment ->
+            AttachmentStore.deleteFile(attachment.path)
         }
         attachmentDao.deleteByMemoryId(memoryId)
     }

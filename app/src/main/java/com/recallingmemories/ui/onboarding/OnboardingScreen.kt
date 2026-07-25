@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -20,9 +21,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,25 +40,30 @@ import kotlinx.coroutines.launch
 fun OnboardingScreen(onFinish: () -> Unit = {}) {
     val pagerState = rememberPagerState(pageCount = { 4 })
     val scope = rememberCoroutineScope()
-    val timeOfDay = remember { TimeOfDay.now() }
+    val timeOfDay = TimeOfDay.now()
 
     val pages = listOf(
-        Triple("sparkles", timeOfDay.greeting, "打开就能写。一瞬间的想法，不会从指缝溜走。"),
-        Triple("location", "时空都在", "自动记录在哪、和谁、什么时间。还原此刻的全部语境。"),
-        Triple("calendar", "那年今日", "一年后，今天写下的想法会被悄悄送回来。"),
-        Triple("lock", "默认本地存储", "记忆只保存在你的设备上。是否上云，由你决定。")
+        Triple("✨", timeOfDay.greeting, "打开就能写。一瞬间的想法，不会从指缝溜走。"),
+        Triple("📍", "时空都在", "自动记录在哪、和谁、什么时间。还原此刻的全部语境。"),
+        Triple("📅", "那年今日", "一年后，今天写下的想法会被悄悄送回来。"),
+        Triple("🔒", "默认本地存储", "记忆只保存在你的设备上。是否上云，由你决定。")
     )
 
+    val primaryColor = Color(0xFF6C9CFF)
+    val backgroundColor = Color(0xFFFAFBFE)
+    val surfaceColor = Color(0xFFFFFFFF)
+    val onBackgroundColor = Color(0xFF2D3436)
+    val onSurfaceVariant = Color(0xFF8B95A5)
+
     Box(modifier = Modifier.fillMaxSize()) {
-        // Background gradient
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            timeOfDay.tint.copy(alpha = 0.25f),
-                            Color.Black.copy(alpha = 0.85f)
+                            primaryColor.copy(alpha = 0.08f),
+                            backgroundColor
                         )
                     )
                 )
@@ -68,29 +72,27 @@ fun OnboardingScreen(onFinish: () -> Unit = {}) {
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            // Skip button
             Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp),
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.End
             ) {
                 TextButton(onClick = onFinish) {
                     Text(
                         text = "跳过",
-                        color = Color.White.copy(alpha = 0.7f)
+                        color = onSurfaceVariant
                     )
                 }
             }
 
-            // Pager
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
                     .weight(1f)
             ) { page ->
-                val (_, title, subtitle) = pages[page]
+                val (icon, title, subtitle) = pages[page]
 
                 Column(
                     modifier = Modifier
@@ -100,7 +102,7 @@ fun OnboardingScreen(onFinish: () -> Unit = {}) {
                     verticalArrangement = Arrangement.Center
                 ) {
                     Text(
-                        text = "✨",
+                        text = icon,
                         fontSize = 72.sp,
                         modifier = Modifier.alpha(0.8f)
                     )
@@ -112,7 +114,7 @@ fun OnboardingScreen(onFinish: () -> Unit = {}) {
                         fontSize = 32.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = FontFamily.Serif,
-                        color = Color.White,
+                        color = onBackgroundColor,
                         textAlign = TextAlign.Center
                     )
 
@@ -121,16 +123,15 @@ fun OnboardingScreen(onFinish: () -> Unit = {}) {
                     Text(
                         text = subtitle,
                         fontSize = 17.sp,
-                        color = Color.White.copy(alpha = 0.8f),
+                        color = onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
                 }
             }
 
-            // Page indicators
             Row(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
                     .padding(horizontal = 32.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
@@ -146,9 +147,9 @@ fun OnboardingScreen(onFinish: () -> Unit = {}) {
                             .height(6.dp)
                             .background(
                                 color = if (pagerState.currentPage == index) {
-                                    Color.White
+                                    primaryColor
                                 } else {
-                                    Color.White.copy(alpha = 0.3f)
+                                    primaryColor.copy(alpha = 0.2f)
                                 },
                                 shape = CircleShape
                             )
@@ -159,9 +160,8 @@ fun OnboardingScreen(onFinish: () -> Unit = {}) {
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Action button
             Button(
                 onClick = {
                     if (pagerState.currentPage < 3) {
@@ -173,16 +173,16 @@ fun OnboardingScreen(onFinish: () -> Unit = {}) {
                     }
                 },
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
                     .padding(horizontal = 32.dp)
                     .height(56.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.White
+                    containerColor = primaryColor
                 )
             ) {
                 Text(
                     text = if (pagerState.currentPage < 3) "继续" else "开始记录",
-                    color = Color.Black,
+                    color = Color.White,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Medium
                 )

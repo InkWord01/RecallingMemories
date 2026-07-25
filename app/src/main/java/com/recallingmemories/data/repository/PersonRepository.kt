@@ -1,6 +1,7 @@
 package com.recallingmemories.data.repository
 
 import com.recallingmemories.data.db.PersonDao
+import com.recallingmemories.data.db.PersonWithMemoryCount
 import com.recallingmemories.data.model.PersonEntity
 import kotlinx.coroutines.flow.Flow
 import javax.inject.Inject
@@ -12,6 +13,9 @@ class PersonRepository @Inject constructor(
 ) {
     fun getAll(): Flow<List<PersonEntity>> =
         personDao.getAll()
+
+    fun getAllWithMemoryCount(): Flow<List<PersonWithMemoryCount>> =
+        personDao.getAllWithMemoryCount()
 
     suspend fun getById(id: String): PersonEntity? =
         personDao.getById(id)

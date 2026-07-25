@@ -5,10 +5,27 @@ import com.recallingmemories.data.model.PersonEntity
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
+data class PersonWithMemoryCount(
+    val id: String,
+    val name: String,
+    val contactIdentifier: String?,
+    val avatarPath: String?,
+    val memoryCount: Int
+)
+
 @Dao
 interface PersonDao {
     @Query("SELECT * FROM persons ORDER BY name ASC")
     fun getAll(): Flow<List<PersonEntity>>
+
+    @Query("""
+        SELECT p.id, p.name, p.contactIdentifier, p.avatarPath, COUNT(mpr.memoryId) as memoryCount 
+        FROM persons p 
+        LEFT JOIN memory_person_cross_ref mpr ON p.id = mpr.personId 
+        GROUP BY p.id 
+        ORDER BY p.name ASC
+    """)
+    fun getAllWithMemoryCount(): Flow<List<PersonWithMemoryCount>>
 
     @Query("SELECT * FROM persons WHERE id = :id")
     suspend fun getById(id: String): PersonEntity?

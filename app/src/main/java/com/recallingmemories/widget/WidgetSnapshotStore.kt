@@ -5,14 +5,14 @@ import android.content.SharedPreferences
 import com.recallingmemories.domain.model.Memory
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import dagger.hilt.android.qualifiers.ApplicationContext
-import javax.inject.Inject
-import javax.inject.Singleton
 
-@Singleton
-class WidgetSnapshotStore @Inject constructor(
-    @ApplicationContext private val context: Context
-) {
+/**
+ * Widget 快照存储。
+ *
+ * 不走 Hilt：Glance widget（OnThisDayWidget）在 provideGlance 里没有 Hilt 入口，
+ * 需直接 new；为保持一致，WidgetSnapshotPublisher 也直接 new，避免一半注入一半手写的歧义。
+ */
+class WidgetSnapshotStore(private val context: Context) {
     private val prefs: SharedPreferences by lazy {
         context.getSharedPreferences("widget_snapshot", Context.MODE_PRIVATE)
     }

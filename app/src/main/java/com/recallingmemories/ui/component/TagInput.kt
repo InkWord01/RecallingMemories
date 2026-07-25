@@ -51,12 +51,12 @@ fun TagInput(
                 trailingIcon = {
                     IconButton(
                         onClick = { onTagRemoved(tag) },
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Clear,
                             contentDescription = "移除标签",
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 },
@@ -86,12 +86,12 @@ fun TagInput(
                         }
                         showInput = false
                     },
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
                         contentDescription = "添加",
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }

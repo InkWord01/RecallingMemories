@@ -43,10 +43,11 @@ class MediaCompressor @Inject constructor(
             val outputStream = java.io.ByteArrayOutputStream()
             scaledBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, outputStream)
 
-            if (scaledBitmap != bitmap) {
-                bitmap.recycle()
-                scaledBitmap.recycle()
-            }
+            // createScaledBitmap 在 scale==1f 时返回同一实例，原来 if(scaledBitmap!=bitmap)
+            // 会两个 recycle 都跳过导致泄漏。这里分别处理：仅当不是同一实例时回收源 bitmap，
+            // 缩放后的 bitmap 用完总是回收。
+            if (scaledBitmap !== bitmap) bitmap.recycle()
+            scaledBitmap.recycle()
 
             outputStream.toByteArray()
         } catch (e: Exception) {

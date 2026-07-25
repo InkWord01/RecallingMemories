@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -8,20 +10,41 @@ plugins {
 
 android {
     namespace = "com.recallingmemories"
-    compileSdk = 34
+    compileSdk = 35
+
+    val signingPropertiesFile = rootProject.file("app/signing.properties")
+    val signingProperties = Properties().apply {
+        if (signingPropertiesFile.exists()) {
+            signingPropertiesFile.inputStream().use { load(it) }
+        }
+    }
 
     defaultConfig {
         applicationId = "com.recallingmemories"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        targetSdk = 35
+        versionCode = 19
+        versionName = "0.1.18"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        create("localTestRelease") {
+            if (signingPropertiesFile.exists()) {
+                storeFile = file(signingProperties.getProperty("storeFile"))
+                storePassword = signingProperties.getProperty("storePassword")
+                keyAlias = signingProperties.getProperty("keyAlias")
+                keyPassword = signingProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (signingPropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("localTestRelease")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -42,6 +65,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -89,11 +113,11 @@ dependencies {
     // Image loading
     implementation(libs.coil.compose)
 
-    // Google Play Services Location
-    implementation(libs.play.services.location)
-
-    // WeChat SDK
-    implementation(libs.wechat.sdk)
+    // 高德地图 SDK：3dmap 已内置定位能力（com.amap.api.location.AMapLocationClient 等），
+    // 无需单独引入 location artifact（否则与 3dmap 重复冲突）。
+    // 定位不依赖 Google Play Services，国产无 GMS 设备也能获取位置，
+    // 避免 FusedLocationProviderClient 在真我/OPPO 上 getCurrentLocation 永不回调、一直加载。
+    implementation("com.amap.api:3dmap:9.8.2")
 
     // Coroutines
     implementation(libs.coroutines.core)
@@ -109,6 +133,8 @@ dependencies {
 
     // PDF Export
     implementation(libs.itext.core)
+    // iText 亚洲字体包：STSong-Light/UniGB-UCS2-H，PDF 导出中文必需，否则默认 Helvetica 无 CJK 字形。
+    implementation("com.itextpdf:font-asian:7.2.5")
 
     // Gson
     implementation(libs.gson)

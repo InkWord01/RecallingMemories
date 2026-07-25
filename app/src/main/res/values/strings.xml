@@ -19,10 +19,6 @@
     <string name="go_record">去记录此刻</string>
     <string name="no足迹">还没有足迹</string>
     <string name="no足迹_message">记录时给个定位，这里就会浮出旅程的地图。</string>
-    <string name="wechat_login">微信登录</string>
-    <string name="wechat_not_installed">未安装</string>
-    <string name="wechat_login_success">已授权</string>
-    <string name="wechat_logout">登出</string>
     <string name="notification_settings">通知与推送</string>
     <string name="people_management">人物管理</string>
     <string name="cloud_sync">云同步设置</string>
@@ -37,9 +33,6 @@
     <string name="save_to_album">保存到相册</string>
     <string name="more_share">更多</string>
     <string name="share_card">分享卡片</string>
-    <string name="wechat_friend">好友</string>
-    <string name="wechat_timeline">朋友圈</string>
-    <string name="wechat_favorite">收藏</string>
     <string name="template_minimal">极简</string>
     <string name="template_polaroid">拍立得</string>
     <string name="template_kraft">卡纸</string>

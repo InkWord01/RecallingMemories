@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Divider
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,7 +38,7 @@ fun AboutScreen(onBackClick: () -> Unit = {}) {
                 title = { Text("关于拾忆") },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 }
             )
@@ -118,7 +118,7 @@ fun AboutScreen(onBackClick: () -> Unit = {}) {
 
             // 技术信息
             SectionTitle(text = "技术信息")
-            InfoRow(label = "版本", value = "0.1.0 (Build 1)")
+            InfoRow(label = "版本", value = "${com.recallingmemories.BuildConfig.VERSION_NAME} (Build ${com.recallingmemories.BuildConfig.VERSION_CODE})")
             InfoRow(label = "最低系统", value = "Android 8.0 (API 26)")
             InfoRow(label = "开发语言", value = "Kotlin + Jetpack Compose")
             InfoRow(label = "架构", value = "MVVM + Clean Architecture")

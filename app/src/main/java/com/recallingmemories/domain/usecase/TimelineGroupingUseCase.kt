@@ -14,6 +14,10 @@ data class MemoryGroup(
 )
 
 class TimelineGroupingUseCase @Inject constructor() {
+    // 缓存 SimpleDateFormat，避免每条记忆都 new（原实现在 bucketKey 里循环创建）。
+    private val monthFormat = SimpleDateFormat("M 月", Locale.CHINA)
+    private val yearMonthFormat = SimpleDateFormat("yyyy 年 M 月", Locale.CHINA)
+
     operator fun invoke(memories: List<Memory>): List<MemoryGroup> {
         if (memories.isEmpty()) return emptyList()
 
@@ -55,12 +59,10 @@ class TimelineGroupingUseCase @Inject constructor() {
         }
 
         if (memCal.get(Calendar.YEAR) == nowCal.get(Calendar.YEAR)) {
-            val sdf = SimpleDateFormat("M 月", Locale.CHINA)
-            return sdf.format(date)
+            return monthFormat.format(date)
         }
 
-        val sdf = SimpleDateFormat("yyyy 年 M 月", Locale.CHINA)
-        return sdf.format(date)
+        return yearMonthFormat.format(date)
     }
 
     private fun Calendar.isSameDay(date1: Date, date2: Date): Boolean {
@@ -73,7 +75,9 @@ class TimelineGroupingUseCase @Inject constructor() {
     private fun isSameWeek(date1: Date, date2: Date, cal: Calendar): Boolean {
         val cal1 = Calendar.getInstance().apply { time = date1 }
         val cal2 = Calendar.getInstance().apply { time = date2 }
-        return cal1.get(Calendar.YEAR) == cal2.get(Calendar.YEAR) &&
-            cal1.get(Calendar.WEEK_OF_YEAR) == cal2.get(Calendar.WEEK_OF_YEAR)
+        // 用 weekYear（周所属年）而非 Calendar.YEAR，避免跨年同一周
+        // （如 12/30 与次年 1/1）被拆成两组。
+        return cal1.get(Calendar.WEEK_OF_YEAR) == cal2.get(Calendar.WEEK_OF_YEAR) &&
+            cal1.getWeekYear() == cal2.getWeekYear()
     }
 }

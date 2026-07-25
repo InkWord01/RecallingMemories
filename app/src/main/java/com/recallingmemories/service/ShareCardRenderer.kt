@@ -28,8 +28,8 @@ class ShareCardRenderer @Inject constructor(
     }
 
     fun render(memory: Memory, template: Template = Template.MINIMAL): ByteArray? {
+        val bitmap = Bitmap.createBitmap(CARD_WIDTH, CARD_HEIGHT, Bitmap.Config.ARGB_8888)
         return try {
-            val bitmap = Bitmap.createBitmap(CARD_WIDTH, CARD_HEIGHT, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
 
             when (template) {
@@ -41,12 +41,21 @@ class ShareCardRenderer @Inject constructor(
 
             val outputStream = ByteArrayOutputStream()
             bitmap.compress(Bitmap.CompressFormat.JPEG, 90, outputStream)
-            bitmap.recycle()
             outputStream.toByteArray()
         } catch (e: Exception) {
             null
+        } finally {
+            // 无论渲染成功或异常都要 recycle，避免 native 内存泄漏。
+            bitmap.recycle()
         }
     }
+
+    /**
+     * 把过长文本截断到大约 [maxChars] 个字符并加省略号，防止 StaticLayout 高度超过画布
+     * 或单行 drawText 横向溢出。
+     */
+    private fun ellipsizeText(text: String, maxChars: Int): String =
+        if (text.length > maxChars) text.substring(0, maxChars) + "…" else text
 
     private fun renderMinimal(canvas: Canvas, memory: Memory) {
         canvas.drawColor(Color.parseColor("#141426"))
@@ -78,8 +87,10 @@ class ShareCardRenderer @Inject constructor(
                 isAntiAlias = true
             }
 
+            // 限制长度，避免 StaticLayout 高度超出画布覆盖页脚。
+            val body = ellipsizeText(memory.text, 300)
             val textLayout = StaticLayout.Builder.obtain(
-                memory.text, 0, memory.text.length, textPaint, (CARD_WIDTH - PADDING * 2).toInt()
+                body, 0, body.length, textPaint, (CARD_WIDTH - PADDING * 2).toInt()
             ).setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .setLineSpacing(14f, 1f)
                 .build()
@@ -114,16 +125,26 @@ class ShareCardRenderer @Inject constructor(
         val frameBottom = CARD_HEIGHT - 160f
         canvas.drawRoundRect(frameLeft, frameTop, frameRight, frameBottom, 12f, 12f, framePaint)
 
-        val textPaint = TextPaint().apply {
-            color = Color.parseColor("#D9000000")
-            textSize = 32f
-            isAntiAlias = true
-        }
-
         val textY = frameBottom - 100f
         if (memory.text.isNotEmpty()) {
-            val displayText = if (memory.text.length > 100) memory.text.substring(0, 100) + "…" else memory.text
-            canvas.drawText(displayText, frameLeft + 24f, textY, textPaint)
+            // 用 StaticLayout 限制宽度并最多 3 行，避免单行 drawText 横向溢出画框。
+            val body = ellipsizeText(memory.text, 120)
+            val polaroidTextPaint = TextPaint().apply {
+                color = Color.parseColor("#D9000000")
+                textSize = 32f
+                isAntiAlias = true
+            }
+            val textLayout = StaticLayout.Builder.obtain(
+                body, 0, body.length, polaroidTextPaint, (frameRight - frameLeft - 48f).toInt()
+            ).setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setLineSpacing(6f, 1f)
+                .setMaxLines(3)
+                .setEllipsize(android.text.TextUtils.TruncateAt.END)
+                .build()
+            canvas.save()
+            canvas.translate(frameLeft + 24f, textY - textLayout.height)
+            textLayout.draw(canvas)
+            canvas.restore()
         }
 
         val datePaint = TextPaint().apply {
@@ -156,8 +177,10 @@ class ShareCardRenderer @Inject constructor(
                 isAntiAlias = true
             }
 
+            // 限制长度，避免文本超过可用高度覆盖底部 meta/品牌行。
+            val body = ellipsizeText(memory.text, 280)
             val textLayout = StaticLayout.Builder.obtain(
-                memory.text, 0, memory.text.length, textPaint, (CARD_WIDTH - PADDING * 2).toInt()
+                body, 0, body.length, textPaint, (CARD_WIDTH - PADDING * 2).toInt()
             ).setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .setLineSpacing(12f, 1f)
                 .build()

@@ -1,15 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <style name="Theme.RecallingMemories" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@android:color/black</item>
+        <!-- 背景跟随默认浅色，避免冷启动黑底闪烁（Compose 首帧会再覆盖为主题色） -->
+        <item name="android:windowBackground">@android:color/white</item>
+
+        <!-- Edge-to-edge 透明状态栏和导航栏 -->
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">false</item>
+
+        <!-- 默认浅色状态栏图标（深色图标），运行时由 MainActivity 按主题动态切换 -->
+        <item name="android:windowLightStatusBar">true</item>
+        <!-- windowLightNavigationBar 需 API 27+，低版本忽略 -->
+        <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">true</item>
+
+        <!-- 适配 Realme UI 7.0 Display Cutout (挖孔屏/刘海屏)，需 API 27+ -->
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="o_mr1">shortEdges</item>
+
+        <!-- 允许内容延伸到系统栏区域 -->
+        <item name="android:fitsSystemWindows">false</item>
+
+        <!-- 启用边缘到边缘渲染 -->
+        <item name="android:windowTranslucentStatus">false</item>
+        <item name="android:windowTranslucentNavigation">false</item>
     </style>
 
     <style name="Theme.RecallingMemories.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@android:color/black</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
         <item name="postSplashScreenTheme">@style/Theme.RecallingMemories</item>
+        <!-- Splash 页面也适配挖孔屏，需 API 27+ -->
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="o_mr1">shortEdges</item>
     </style>
 </resources>

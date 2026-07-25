@@ -66,34 +66,36 @@ class AttachmentStore @Inject constructor(
 
         fun saveFromUri(context: Context, uri: Uri): com.recallingmemories.data.model.AttachmentEntity? {
             return try {
+                // 用 .use 保证输入流在 copyTo 抛异常时也会关闭，避免 fd 泄漏。
                 val inputStream = context.contentResolver.openInputStream(uri) ?: return null
-                val mimeType = context.contentResolver.getType(uri)
-                val extension = when {
-                    mimeType?.startsWith("image/") == true -> "jpg"
-                    mimeType?.startsWith("video/") == true -> "mp4"
-                    mimeType?.startsWith("audio/") == true -> "mp3"
-                    else -> "bin"
-                }
-                val filename = "${UUID.randomUUID()}.$extension"
-                val file = File(getRootDir(), filename)
-                file.outputStream().use { output ->
-                    inputStream.copyTo(output)
-                }
-                inputStream.close()
+                inputStream.use { stream ->
+                    val mimeType = context.contentResolver.getType(uri)
+                    val extension = when {
+                        mimeType?.startsWith("image/") == true -> "jpg"
+                        mimeType?.startsWith("video/") == true -> "mp4"
+                        mimeType?.startsWith("audio/") == true -> "mp3"
+                        else -> "bin"
+                    }
+                    val filename = "${UUID.randomUUID()}.$extension"
+                    val file = File(getRootDir(), filename)
+                    file.outputStream().use { output ->
+                        stream.copyTo(output)
+                    }
 
-                val kindRaw = when {
-                    mimeType?.startsWith("image/") == true -> "photo"
-                    mimeType?.startsWith("video/") == true -> "video"
-                    mimeType?.startsWith("audio/") == true -> "audio"
-                    else -> "file"
-                }
+                    val kindRaw = when {
+                        mimeType?.startsWith("image/") == true -> "photo"
+                        mimeType?.startsWith("video/") == true -> "video"
+                        mimeType?.startsWith("audio/") == true -> "audio"
+                        else -> "file"
+                    }
 
-                com.recallingmemories.data.model.AttachmentEntity(
-                    id = UUID.randomUUID().toString(),
-                    kindRaw = kindRaw,
-                    path = filename,
-                    createdAt = System.currentTimeMillis()
-                )
+                    com.recallingmemories.data.model.AttachmentEntity(
+                        id = UUID.randomUUID().toString(),
+                        kindRaw = kindRaw,
+                        path = filename,
+                        createdAt = System.currentTimeMillis()
+                    )
+                }
             } catch (e: Exception) {
                 null
             }

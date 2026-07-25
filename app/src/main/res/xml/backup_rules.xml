@@ -3,9 +3,12 @@
     <cloud-backup>
         <include domain="sharedpref" path="." />
         <include domain="database" path="." />
+        <!-- 附件媒体文件也纳入备份/迁移，否则换机/恢复后记忆里的图片视频会丢失。 -->
+        <include domain="file" path="Attachments/" />
     </cloud-backup>
     <device-transfer>
         <include domain="sharedpref" path="." />
         <include domain="database" path="." />
+        <include domain="file" path="Attachments/" />
     </device-transfer>
 </data-extraction-rules>

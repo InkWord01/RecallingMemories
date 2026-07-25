@@ -1,0 +1,164 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project overview
+
+拾忆 / RecallingMemories is a Kotlin Android app for lightweight "in-the-moment" memory capture. The app records text, photos/audio/media, people, tags, mood, time, and optional location; memories are viewed through timeline, search, map, "on this day" (那年今日), sharing/export, widgets, and profile/settings flows. Data is local-first (Room + files); cloud sync is preference plumbing only.
+
+The repository is a single-module Android project:
+
+- Root project: `RecallingMemories`
+- App module: `:app`
+- Package / application ID: `com.recallingmemories`
+- Min SDK 26; compile/target SDK 35
+- Java/Kotlin target 17
+- Gradle wrapper `gradlew.bat` on Gradle 8.2 (AGP 8.7.3, Kotlin 2.0.21, Compose compiler plugin)
+
+## Common commands
+
+Use the checked-in wrapper. In this Windows repository from bash, invoke it as `./gradlew.bat`.
+
+```bash
+# Build debug APK
+./gradlew.bat assembleDebug
+
+# Build release APK (minified/shrunk; uses app/proguard-rules.pro)
+./gradlew.bat assembleRelease
+
+# Install debug build on a connected emulator/device
+./gradlew.bat installDebug
+
+# Run Android lint for the debug variant
+./gradlew.bat lintDebug
+
+# Run local JVM unit tests for the debug variant
+./gradlew.bat testDebugUnitTest
+
+# Run a single local unit test class or method (when tests exist)
+./gradlew.bat testDebugUnitTest --tests "com.recallingmemories.ExampleTest"
+./gradlew.bat testDebugUnitTest --tests "com.recallingmemories.ExampleTest.methodName"
+
+# Run instrumented tests on a connected emulator/device (when androidTest tests exist)
+./gradlew.bat connectedDebugAndroidTest
+
+# Run a single instrumented test class or method
+./gradlew.bat connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.recallingmemories.ExampleInstrumentedTest
+./gradlew.bat connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.recallingmemories.ExampleInstrumentedTest#methodName
+
+# Run Gradle's aggregate verification tasks
+./gradlew.bat check
+```
+
+There are currently no Kotlin files under `app/src/test` or `app/src/androidTest`; the top-level `test/` directory contains image files, not Gradle tests. The wrapper fetches via Aliyun mirrors (see `settings.gradle.kts`) for fast builds in China.
+
+## Architecture
+
+Jetpack Compose app with MVVM-style screen ViewModels, Room for persistence, Hilt for DI, Coroutines/Flow for async state, WorkManager for scheduled background checks, Glance for app widgets, Coil for images, the AMap (高德) SDK for map + location, and iText for PDF export. Sharing uses the Android system share sheet (no dedicated WeChat SDK).
+
+### App startup and dependency injection
+
+`App` (`@HiltAndroidApp`) implements `Configuration.Provider` to plug `HiltWorkerFactory` into WorkManager. In `onCreate` it:
+
+1. Calls AMap privacy-compliance APIs (`MapsInitializer.updatePrivacyShow/Agree` and `AMapLocationClient.updatePrivacyShow/Agree`) **before** any map/location use — without these the AMap SDK refuses to initialize.
+2. Initializes `AttachmentStore` (sets the app context for resolving attachment paths).
+3. Initializes `ThemeManager` (loads saved theme).
+4. Schedules the daily "on this day" worker via `WorkScheduler`.
+
+`MainActivity` calls `installSplashScreen()` (before `super.onCreate` and `enableEdgeToEdge`) so the `Theme.RecallingMemories.Splash` is swapped to `postSplashScreenTheme` and dismissed — skipping this leaves the splash icon overlaying the first frame. It sets edge-to-edge, adapts display cutout (shortEdges for Realme/OPPO notch), dynamically recolors the status/nav bar from the theme, and hosts `RecappTheme { AppNavGraph }`.
+
+DI modules live in `di/`:
+
+- `DatabaseModule` builds the Room database `recalling_memories.db` (with `MIGRATION_1_2`) and provides the three DAOs.
+- `AppModule` is now mostly a placeholder — location no longer needs a provided client (see Location below).
+
+When adding injected workers, keep them `@HiltWorker` with assisted `Context`/`WorkerParameters` because WorkManager is configured through the app-level `HiltWorkerFactory`.
+
+### Data layer
+
+Room entities (`data/model/`):
+
+- `MemoryEntity` (`memories`): id, text, createdAt (Long), locationName, latitude, longitude, weatherIcon, moodTag, **tags as comma-separated String**.
+- `PersonEntity` (`persons`): id, name, contactIdentifier, avatarPath.
+- `AttachmentEntity` (`attachments`): id, kindRaw (`photo`/`livePhoto`/`video`/`audio`), path, thumbnailPath, duration, createdAt, memoryId (FK → memories, CASCADE).
+- `MemoryPersonCrossRef` (`memory_person_cross_ref`): many-to-many memory↔person, both FKs CASCADE, indexed (added in `MIGRATION_1_2`).
+- `MemoryWithRelations`: `@Embedded` memory + `@Relation` people (via Junction) + attachments.
+
+`Converters` converts `Date`↔`Long`. Database version is **2**; bump and add a migration when changing schemas (the migration must match, since `fallbackToDestructiveMigration` is not enabled).
+
+DAOs (`data/db/`) expose `Flow` queries and suspend mutations. `PersonDao.getAllWithMemoryCount` returns `PersonWithMemoryCount` (LEFT JOIN + COUNT). `MemoryDao.search` is a SQL `LIKE` over text/locationName/moodTag (the richer in-memory search lives in `SearchMemoriesUseCase`/`MemorySearch`).
+
+Repositories (`data/repository/`) are thin wrappers. `MemoryRepository.setPeople` rewrites a memory's person associations (delete-then-insert). `AttachmentRepository.delete*` also deletes the underlying file via `AttachmentStore`.
+
+Attachment bytes are stored under `app filesDir/Attachments/`; Room stores generated filenames/paths + metadata, never media blobs. `AttachmentStore` is a singleton with a `companion` holding the app context (initialized in `App`); paths may be absolute or relative to the Attachments dir.
+
+### Domain layer
+
+Domain models (`domain/model/`): `Memory`, `Person`, `Attachment` (with `Kind` enum), `SpacetimeAnchor` (timestamp + optional location/mood), `TimeOfDay` (greeting by hour).
+
+`MemoryMapper` (`domain/mapper/`) converts entities↔domain. **Tags**: encoded as comma-separated; commas inside a tag are replaced with the full-width `，` on write (not decoded back) so they never break parsing. `Attachment` has `imageData: ByteArray?` for transient preview bytes (not persisted).
+
+Use cases (`domain/usecase/`):
+
+- `SaveMemoryUseCase` — the canonical write path: writes memory + attachments + person refs in **one Room transaction** (`database.withTransaction`), returning `Result<Unit>`.
+- `SearchMemoriesUseCase` / `service/MemorySearch` — in-memory multi-token filter + relevance scoring over text/location/tags/people/mood. (Two near-identical implementations exist; prefer the use case in new code.)
+- `TimelineGroupingUseCase` — buckets memories into 今天/昨天/本周/本月/M 月/yyyy 年 M 月 groups.
+- `OnThisDayUseCase` / `service/OnThisDayMatcher` — matches memories whose month-day equals today (with Feb-29→Feb-28 fallback in non-leap years), excluding today itself.
+
+Typical read path: `Room DAO Flow` → `Repository` → `ViewModel` → `MemoryMapper`/use case → Compose state.
+Typical write path: Compose event → screen `ViewModel` → `SaveMemoryUseCase` (or directly through a repository) → Room DAO; attachments go through `AttachmentStore`.
+
+### UI and navigation
+
+`MainActivity` enables edge-to-edge and hosts `RecappTheme` + `AppNavGraph`.
+
+Navigation is centralized in `ui/navigation/`:
+
+- `Screen` defines routes, including parameterized `memory/{memoryId}` and `share/{memoryId}` (with `createRoute(id)` helpers).
+- `Tab` defines the four bottom tabs: Record(记录), Timeline(时光), Map(足迹), Profile(我的).
+- `AppNavGraph` shows `OnboardingScreen` before the main `NavHost` when `OnboardingService.needsToShow`. The `Scaffold` only shows the `BottomNavBar` for tab routes; `contentWindowInsets = WindowInsets.statusBars` (the bottom bar handles its own gesture inset).
+
+Feature UI is grouped under `ui/<feature>/`, each with a screen composable and (for stateful screens) a Hilt `ViewModel`. Reusable Compose components live in `ui/component/`; theme colors/typography/shapes and theme selection live in `ui/theme/`.
+
+The four tab screens share a custom `RecordHeader` component (shows the app name "拾忆" + search/more actions) instead of a per-page `TopAppBar`; sub-screens use standard `Scaffold` + `TopAppBar` with their own title and a back button.
+
+### Services
+
+`service/` contains Android-facing capabilities and app services:
+
+- `LocationService` — **uses AMap's `AMapLocationClient` for single-shot location** (not Google Play Services). Switched because Realme/OPPO devices lack GMS and `FusedLocationProviderClient.getCurrentLocation` never calls back, leaving the map/record pages stuck on "正在获取位置…". `AMapLocation` carries poiName/address which is preferred over the `Geocoder` fallback in `reverseGeocode`.
+- `AttachmentStore` — file storage for media under `Attachments/`.
+- `DraftService` — persists the full Record-page draft (text/attachments/tags/personIds/mood/moodScore/anchor) to `record_draft` prefs as Gson JSON; restores on reopen, dropping attachments whose files no longer exist.
+- `CloudSyncService` — preference/state plumbing only (no real WebDAV sync).
+- `NotificationService` — creates the `on_this_day` channel and posts "那年今日" notifications; has a `NotificationReceiver` for the view-memory deep link.
+- `OnboardingService`, `EasterEggService` — boolean prefs in `recalling_memories_prefs`.
+- `ShareCardRenderer` — Canvas-drawn share cards (1080×1440), 3 templates (MINIMAL/POLAROID/KRAFT).
+- `ShareSheetHelper` — writes the rendered card to cache + FileProvider share sheet; also `saveToGallery` via MediaStore (`Pictures/拾忆分享`).
+- `MarkdownExporter`, `PdfExporter` (iText) — export memories to files under `filesDir/exports/`.
+- `SpeechService`, `ContactsService`, `MediaCompressor`, `MemorySearch`, `OnThisDayMatcher`, `WidgetSnapshotPublisher`.
+
+### Workers, widgets, and integrations
+
+`worker/`:
+
+- `DailyCheckWorker` (`@HiltWorker`) — loads memories via `.first()` (not an open-ended `collect`), runs `OnThisDayUseCase`, and posts a notification for the latest match.
+- `WorkScheduler` — enqueues unique periodic work `daily_check_work` (1 day, 1h initial delay, `KEEP` policy).
+
+`widget/` (Glance):
+
+- `QuickRecordWidget` and `OnThisDayWidget` (`GlanceAppWidget`) with their `GlanceAppWidgetReceiver`s (declared in the manifest with `widget_quick_record` / `widget_on_this_day` provider metadata). Both launch `MainActivity` on click. `OnThisDayWidget` reads a cached snapshot from `WidgetSnapshotStore` (`widget_snapshot` prefs, Gson, top 5). `WidgetSnapshotPublisher` refreshes widgets after data changes.
+
+
+The manifest declares runtime permissions for location (fine+coarse), camera/media, microphone, contacts, notifications, exact alarms, and internet; `FileProvider` with `file_paths.xml` (attachments, cache, external-files); and deep-link intent filters for `recallingmemories://record`, `recallingmemories://on-this-day`, and `recallingmemories://memory`.
+
+## Notable implementation details
+
+- **AMap SDK**: `com.amap.api:3dmap:9.8.2` is the only AMap dependency. Its jar **already includes the full `com.amap.api.location.*` API** — do **not** add `com.amap.api:location` separately (it causes `Duplicate class` build errors). The `search` artifact was removed (unused). The AMap API key is bound to the release signing SHA1 only, so the map does not load in debug builds unless you register the debug SHA1 on the AMap console.
+- **Location** uses `AMapLocationClient` (single-shot, `Hight_Accuracy`, `isNeedAddress`, 10s timeout), with `stopLocation`/`onDestroy` in the callback to avoid leaks. Privacy compliance (`MapsInitializer` + `AMapLocationClient.updatePrivacyShow/Agree`) is called in `App.onCreate`.
+- **Splash**: `MainActivity.installSplashScreen()` must run before `super.onCreate`; the splash theme uses `ic_launcher_foreground` as `windowSplashScreenAnimatedIcon`. The foreground is a vector whose 忆 glyph must be scaled/centered inside the adaptive-icon safe zone (center 72dp) — see `ic_launcher_foreground.xml` for the transform math.
+- **Theme selection** is managed by the singleton `ThemeManager`, persisted in `theme_prefs`, exposed as `StateFlow<AppTheme>` (9 themes; `NIGHT` and `NIGHT_GOLD` are dark). `RecappTheme` reads it and applies the matching `ColorScheme`.
+- **Tags** are stored on `MemoryEntity` as a comma-separated string and mapped to/from domain lists in `MemoryMapper` (commas in a tag become full-width `，`).
+- **Write path**: `SaveMemoryUseCase` is the transactional entry point; `RecordViewModel.save` uses it. Some other screens write directly through repositories — check the surrounding feature before choosing a pattern.
+- **Cloud sync** is preference/state plumbing (`CloudSyncService`) rather than a real WebDAV sync implementation.
+- **Versioning**: bump `versionCode` and `versionName` patch for every testable change (currently 0.1.10 / code 11). About/Profile screens still hardcode "0.1.0" in places — prefer reading `PackageInfo` when touching version display.
+- **Search**: there are two near-duplicate search implementations (`SearchMemoriesUseCase` and `service/MemorySearch`); `OnThisDayUseCase` and `OnThisDayMatcher` are likewise duplicated. Consolidate when refactoring.

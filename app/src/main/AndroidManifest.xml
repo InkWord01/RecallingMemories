@@ -1,11 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- 权限声明 -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.CAMERA" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <!-- 声明相机为非必需，兼容无相机设备（ChromeOS 等） -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- API 33+ 已由 READ_MEDIA_* 取代，仅在旧版本上需要 -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
@@ -13,8 +18,6 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
@@ -63,18 +66,10 @@
             </intent-filter>
         </activity>
 
-        <!-- 微信回调 Activity -->
-        <activity
-            android:name=".wxapi.WXEntryActivity"
-            android:exported="true"
-            android:taskAffinity=""
-            android:launchMode="singleTask">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="wxYOUR_WECHAT_APP_ID" />
-            </intent-filter>
-        </activity>
+        <!-- 通知点击回调：那年今日通知点击后跳转对应记忆详情 -->
+        <receiver
+            android:name=".service.NotificationReceiver"
+            android:exported="false" />
 
         <!-- Widget Receiver -->
         <receiver
@@ -99,10 +94,22 @@
                 android:resource="@xml/widget_on_this_day" />
         </receiver>
 
-        <!-- 微信开放平台 AppID -->
+        <!-- Disable default WorkManager initializer because App provides Hilt worker configuration. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
+
+        <!-- 高德地图 API Key（与包名 com.recallingmemories + 签名 SHA1 绑定） -->
         <meta-data
-            android:name="com.recallingmemories.wechat.appid"
-            android:value="wxYOUR_WECHAT_APP_ID" />
+            android:name="com.amap.api.v2.apikey"
+            android:value="2179604c1cab484f38986f811ff646c0" />
 
         <!-- FileProvider for media sharing -->
         <provider

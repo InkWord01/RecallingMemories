@@ -36,10 +36,11 @@ interface MemoryDao {
     suspend fun deleteById(id: String)
 
     @Query("""
-        SELECT * FROM memories 
-        WHERE text LIKE '%' || :keyword || '%' 
+        SELECT * FROM memories
+        WHERE text LIKE '%' || :keyword || '%'
         OR locationName LIKE '%' || :keyword || '%'
         OR moodTag LIKE '%' || :keyword || '%'
+        OR tags LIKE '%' || :keyword || '%'
         ORDER BY createdAt DESC
     """)
     fun search(keyword: String): Flow<List<MemoryEntity>>

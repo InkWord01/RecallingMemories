@@ -1,20 +1,11 @@
 package com.recallingmemories.ui.navigation
 
 import android.content.Intent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,7 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -32,6 +22,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.recallingmemories.service.OnboardingService
+import com.recallingmemories.ui.component.BottomNavBar
 import com.recallingmemories.ui.onboarding.OnboardingScreen
 import com.recallingmemories.ui.profile.AboutScreen
 import com.recallingmemories.ui.profile.ProfileScreen
@@ -46,8 +37,10 @@ import com.recallingmemories.ui.settings.NotificationSettingsScreen
 import com.recallingmemories.ui.people.PeopleManagementScreen
 import com.recallingmemories.ui.settings.CloudSyncSettingsScreen
 import com.recallingmemories.ui.export.ExportScreen
-import com.recallingmemories.ui.profile.PlaceholderScreen
+import com.recallingmemories.ui.profile.LegalContent
+import com.recallingmemories.ui.profile.LegalTextScreen
 import com.recallingmemories.ui.profile.UserManualScreen
+import com.recallingmemories.ui.settings.ThemeSettingsScreen
 
 @Composable
 fun AppNavGraph(intent: Intent? = null) {
@@ -61,55 +54,90 @@ fun AppNavGraph(intent: Intent? = null) {
     }
 
     if (showOnboarding) {
-        OnboardingScreen(onFinish = { showOnboarding = false })
+        OnboardingScreen(onFinish = {
+            val service = OnboardingService(context)
+            service.markCompleted()
+            showOnboarding = false
+        })
         return
     }
 
-    val tabs = listOf(
-        Tab.Record to Icons.Default.Edit,
-        Tab.Timeline to Icons.Default.List,
-        Tab.Map to Icons.Default.LocationOn,
-        Tab.Profile to Icons.Default.Person
-    )
+    val tabs = listOf(Tab.Record, Tab.Timeline, Tab.Map, Tab.Profile)
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
-    val showBottomBar = currentRoute in tabs.map { it.first.route }
+    val showBottomBar = currentRoute in tabs.map { it.route }
+
+    // 解析启动 Intent 的 deep link（recallingmemories://record | on-this-day | memory/{id}），
+    // 来源：通知点击、桌面 widget（待接入）等。原实现接收 intent 却从不解析，深链被吞。
+    var deepLinkHandled by remember { mutableStateOf(false) }
+    LaunchedEffect(intent) {
+        if (deepLinkHandled) return@LaunchedEffect
+        val data = intent?.data ?: return@LaunchedEffect
+        deepLinkHandled = true
+        when (data.host) {
+            "record" -> navController.navigate(Screen.Record.route) {
+                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+            "on-this-day" -> navController.navigate(Screen.OnThisDay.route)
+            "memory" -> {
+                val id = data.lastPathSegment
+                if (!id.isNullOrEmpty()) {
+                    navController.navigate(Screen.MemoryDetail.createRoute(id))
+                }
+            }
+        }
+    }
 
     Scaffold(
+        // 仅以状态栏作为内容区顶部 inset，避免 safeDrawing 把 displayCutout
+        // 与 statusBars 取并集后在 OPPO/真我挖孔屏上重复计入、造成顶部异常空白。
+        // 底部导航栏的 gesture inset 由 BottomNavBar 自行处理。
+        contentWindowInsets = WindowInsets.statusBars,
         bottomBar = {
             if (showBottomBar) {
-                NavigationBar {
-                    tabs.forEach { (tab, icon) ->
-                        NavigationBarItem(
-                            icon = { Icon(icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) },
-                            selected = currentRoute == tab.route,
-                            onClick = {
-                                navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
+                BottomNavBar(
+                    tabs = tabs,
+                    currentRoute = currentRoute,
+                    onTabSelected = { tab ->
+                        navController.navigate(tab.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
                             }
-                        )
+                            launchSingleTop = true
+                            restoreState = true
+                        }
                     }
-                }
+                )
             }
         }
     ) { innerPadding ->
         NavHost(
             navController = navController,
             startDestination = Screen.Record.route,
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
         ) {
             composable(Screen.Record.route) {
                 RecordScreen(
                     onNavigateToTimeline = {
-                        navController.navigate(Screen.Timeline.route)
+                        navController.navigate(Screen.Timeline.route) {
+                            popUpTo(Screen.Record.route) {
+                                saveState = false
+                            }
+                            launchSingleTop = true
+                            restoreState = false
+                        }
+                    },
+                    onNavigateToSearch = {
+                        navController.navigate(Screen.Search.route)
+                    },
+                    onShareMemory = { memoryId ->
+                        navController.navigate(Screen.ShareComposer.createRoute(memoryId))
                     }
                 )
             }
@@ -124,6 +152,25 @@ fun AppNavGraph(intent: Intent? = null) {
                     },
                     onShareClick = { memoryId ->
                         navController.navigate(Screen.ShareComposer.createRoute(memoryId))
+                    },
+                    onRecordClick = {
+                        navController.navigate(Screen.Record.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    onMoreNavigate = { key ->
+                        val route = when (key) {
+                            "on_this_day" -> Screen.OnThisDay.route
+                            "export" -> Screen.Export.route
+                            "people_management" -> Screen.PeopleManagement.route
+                            "cloud_sync" -> Screen.CloudSyncSettings.route
+                            else -> return@TimelineScreen
+                        }
+                        navController.navigate(route)
                     }
                 )
             }
@@ -132,6 +179,15 @@ fun AppNavGraph(intent: Intent? = null) {
                 MapScreen(
                     onMemoryClick = { memoryId ->
                         navController.navigate(Screen.MemoryDetail.createRoute(memoryId))
+                    },
+                    onRecordClick = {
+                        navController.navigate(Screen.Record.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
                     }
                 )
             }
@@ -147,7 +203,8 @@ fun AppNavGraph(intent: Intent? = null) {
                     onUserManualClick = { navController.navigate(Screen.UserManual.route) },
                     onHelpCenterClick = { navController.navigate(Screen.HelpCenter.route) },
                     onPrivacyPolicyClick = { navController.navigate(Screen.PrivacyPolicy.route) },
-                    onTermsOfServiceClick = { navController.navigate(Screen.TermsOfService.route) }
+                    onTermsOfServiceClick = { navController.navigate(Screen.TermsOfService.route) },
+                    onThemeSettingsClick = { navController.navigate(Screen.ThemeSettings.route) }
                 )
             }
 
@@ -229,22 +286,31 @@ fun AppNavGraph(intent: Intent? = null) {
             }
 
             composable(Screen.HelpCenter.route) {
-                PlaceholderScreen(
+                LegalTextScreen(
                     title = "帮助中心",
+                    paragraphs = LegalContent.helpCenter,
                     onBackClick = { navController.popBackStack() }
                 )
             }
 
             composable(Screen.PrivacyPolicy.route) {
-                PlaceholderScreen(
+                LegalTextScreen(
                     title = "隐私协议",
+                    paragraphs = LegalContent.privacyPolicy,
                     onBackClick = { navController.popBackStack() }
                 )
             }
 
             composable(Screen.TermsOfService.route) {
-                PlaceholderScreen(
+                LegalTextScreen(
                     title = "用户协议",
+                    paragraphs = LegalContent.termsOfService,
+                    onBackClick = { navController.popBackStack() }
+                )
+            }
+
+            composable(Screen.ThemeSettings.route) {
+                ThemeSettingsScreen(
                     onBackClick = { navController.popBackStack() }
                 )
             }

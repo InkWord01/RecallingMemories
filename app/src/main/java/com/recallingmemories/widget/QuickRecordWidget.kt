@@ -1,5 +1,6 @@
 package com.recallingmemories.widget
 
+import android.annotation.SuppressLint
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.glance.GlanceId
@@ -30,6 +31,7 @@ class QuickRecordWidget : GlanceAppWidget() {
         }
     }
 
+    @SuppressLint("ResourceType") // Glance padding(Int) 接收 dp 整数，非资源 id
     @Composable
     private fun QuickRecordContent() {
         Box(

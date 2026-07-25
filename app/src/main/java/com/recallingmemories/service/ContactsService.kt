@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.provider.ContactsContract
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -25,8 +27,8 @@ data class ContactItem(
 class ContactsService @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
-    suspend fun fetchAll(): Result<List<ContactItem>> {
-        return try {
+    suspend fun fetchAll(): Result<List<ContactItem>> = withContext(Dispatchers.IO) {
+        try {
             val contacts = mutableListOf<ContactItem>()
 
             val cursor = context.contentResolver.query(

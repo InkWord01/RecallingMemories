@@ -2,6 +2,7 @@ package com.recallingmemories.ui.people
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.recallingmemories.data.db.PersonWithMemoryCount
 import com.recallingmemories.data.model.PersonEntity
 import com.recallingmemories.data.repository.PersonRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -19,6 +20,9 @@ class PeopleManagementViewModel @Inject constructor(
     private val _people = MutableStateFlow<List<PersonEntity>>(emptyList())
     val people: StateFlow<List<PersonEntity>> = _people.asStateFlow()
 
+    private val _peopleWithCount = MutableStateFlow<List<PersonWithMemoryCount>>(emptyList())
+    val peopleWithCount: StateFlow<List<PersonWithMemoryCount>> = _peopleWithCount.asStateFlow()
+
     init {
         loadPeople()
     }
@@ -27,6 +31,11 @@ class PeopleManagementViewModel @Inject constructor(
         viewModelScope.launch {
             personRepository.getAll().collect { entities ->
                 _people.value = entities
+            }
+        }
+        viewModelScope.launch {
+            personRepository.getAllWithMemoryCount().collect { entities ->
+                _peopleWithCount.value = entities
             }
         }
     }
