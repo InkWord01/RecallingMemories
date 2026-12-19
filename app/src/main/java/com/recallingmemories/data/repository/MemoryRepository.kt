@@ -45,6 +45,17 @@ class MemoryRepository @Inject constructor(
     suspend fun update(memory: MemoryEntity) =
         memoryDao.update(memory)
 
+    /** 仅更新一条记忆的地点字段，保留人物/附件等既有关系不变。 */
+    suspend fun updateLocation(
+        id: String,
+        locationName: String?,
+        latitude: Double?,
+        longitude: Double?
+    ) {
+        memoryDao.updateLocation(id, locationName, latitude, longitude)
+        refreshWidgetSafely()
+    }
+
     suspend fun delete(memory: MemoryEntity) {
         // 先读取附件路径，在事务内删除记忆（FK 级联删除附件行），提交后再清理磁盘文件。
         // 文件删除失败只会留下孤立文件，不会出现「DB 还有记录但文件已丢失」的不一致。

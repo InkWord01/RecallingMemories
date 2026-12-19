@@ -81,6 +81,7 @@ import com.recallingmemories.data.model.PersonEntity
 import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.DailyPromptProvider
 import com.recallingmemories.domain.model.RecordTemplate
+import com.recallingmemories.service.PrivacyConsentManager
 import com.recallingmemories.ui.component.AddTagBottomSheet
 import com.recallingmemories.ui.component.AttachmentOptionCard
 import com.recallingmemories.ui.component.formatAudioDuration
@@ -93,6 +94,14 @@ import com.recallingmemories.ui.component.PermissionType
 import com.recallingmemories.ui.component.recappBackground
 import com.recallingmemories.ui.component.RecordHeader
 import com.recallingmemories.ui.component.ThumbnailGrid
+import com.recallingmemories.ui.location.LOCATION_PERMISSIONS
+import com.recallingmemories.ui.location.LocationPrivacyDialog
+import com.recallingmemories.ui.location.LocationSourceSheet
+import com.recallingmemories.ui.location.ManualLocationDialog
+import com.recallingmemories.ui.location.MapPickerDialog
+import com.recallingmemories.ui.location.formatCoordinates
+import com.recallingmemories.ui.location.hasAnyLocationPermission
+import com.recallingmemories.ui.location.rememberLocationPermissionLauncher
 import com.recallingmemories.ui.theme.AppRadius
 import com.recallingmemories.ui.theme.AppSpacing
 import kotlinx.coroutines.launch
@@ -158,6 +167,10 @@ fun RecordScreen(
     var showRecordingDialog by rememberSaveable { mutableStateOf(false) }
     // 语音聆听弹窗：权限授予后打开，识别完成/取消后关闭。
     var showSpeechDialog by rememberSaveable { mutableStateOf(false) }
+    var showLocationSheet by rememberSaveable { mutableStateOf(false) }
+    var showManualLocationDialog by rememberSaveable { mutableStateOf(false) }
+    var showLocationPrivacyDialog by rememberSaveable { mutableStateOf(false) }
+    var showMapPicker by rememberSaveable { mutableStateOf(false) }
 
     // 文本输入使用 TextFieldValue 自行维护选区与组合输入，避免 emoji 等双码元字符插入时光标/内容错位。
     var textFieldValue by rememberSaveable(stateSaver = TextFieldValue.Saver) {
@@ -345,11 +358,43 @@ fun RecordScreen(
     val canSave = draftText.isNotBlank() || attachments.isNotEmpty()
     val charCount = draftText.codePointCount(0, draftText.length)
     val anchorName = spacetimeAnchor?.locationName
+    val anchorCoordinate = spacetimeAnchor?.coordinate
     val locationHint = when {
         isLocationLoading -> "定位中…"
         !anchorName.isNullOrBlank() -> anchorName
-        spacetimeAnchor?.coordinate != null -> "已标记当前位置"
-        else -> "标记地点"
+        anchorCoordinate != null -> formatCoordinates(anchorCoordinate.first, anchorCoordinate.second)
+        else -> "选择地点"
+    }
+
+    fun locateCurrentLocation() {
+        viewModel.captureSpacetimeAnchor { loc ->
+            val existingName = viewModel.spacetimeAnchor.value?.locationName
+            val message = when {
+                loc != null -> "已标记位置：$loc"
+                !existingName.isNullOrBlank() -> "未获取到新位置，已保留原地点"
+                else -> "未获取到位置，请检查定位权限或定位开关"
+            }
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val locationPermissionLauncher = rememberLocationPermissionLauncher(
+        onGranted = { locateCurrentLocation() },
+        onDenied = {
+            Toast.makeText(context, "未获得定位权限，可改用地图选点或输入地点名称", Toast.LENGTH_SHORT).show()
+        }
+    )
+
+    fun requestCurrentLocationFromSheet() {
+        if (!PrivacyConsentManager.isAccepted(context)) {
+            showLocationPrivacyDialog = true
+            return
+        }
+        if (context.hasAnyLocationPermission()) {
+            locateCurrentLocation()
+        } else {
+            locationPermissionLauncher.launch(LOCATION_PERMISSIONS)
+        }
     }
 
     // 从人物详情“记录与 TA 的此刻”进入时，自动预选该人物并继续记录。
@@ -696,18 +741,7 @@ fun RecordScreen(
                         hint = locationHint,
                         iconBackgroundColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f),
                         iconTint = MaterialTheme.colorScheme.secondary,
-                        enabled = !isLocationLoading,
-                        onClick = {
-                            viewModel.captureSpacetimeAnchor { loc ->
-                                val existingName = viewModel.spacetimeAnchor.value?.locationName
-                                val message = when {
-                                    loc != null -> "已标记位置：$loc"
-                                    !existingName.isNullOrBlank() -> "未获取到新位置，已保留原地点"
-                                    else -> "未获取到位置，仅保留当前时间"
-                                }
-                                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                            }
-                        },
+                        onClick = { showLocationSheet = true },
                         modifier = Modifier.weight(1f)
                     )
                     AttachmentOptionCard(
@@ -1017,6 +1051,81 @@ fun RecordScreen(
             onDismiss = { showAddTagSheet = false },
             onTagAdded = { viewModel.addTag(it) },
             recentTags = viewModel.recentTags.toList()
+        )
+    }
+
+    if (showLocationSheet) {
+        LocationSourceSheet(
+            currentLocationText = spacetimeAnchor?.let { anchor ->
+                anchor.locationName?.takeIf { it.isNotBlank() }
+                    ?: anchor.coordinate?.let { formatCoordinates(it.first, it.second) }
+            },
+            onDismiss = { showLocationSheet = false },
+            onUseCurrentLocation = {
+                showLocationSheet = false
+                requestCurrentLocationFromSheet()
+            },
+            onPickOnMap = {
+                showLocationSheet = false
+                showMapPicker = true
+            },
+            onInputManually = {
+                showLocationSheet = false
+                showManualLocationDialog = true
+            },
+            onClearLocation = if (!anchorName.isNullOrBlank() || anchorCoordinate != null) {
+                {
+                    showLocationSheet = false
+                    viewModel.setManualLocation(null)
+                    Toast.makeText(context, "已清除地点", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                null
+            }
+        )
+    }
+
+    if (showManualLocationDialog) {
+        ManualLocationDialog(
+            initialName = spacetimeAnchor?.locationName.orEmpty(),
+            onDismiss = { showManualLocationDialog = false },
+            onConfirm = { name ->
+                showManualLocationDialog = false
+                viewModel.setManualLocation(name)
+                Toast.makeText(context, "已设置地点：$name", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    if (showLocationPrivacyDialog) {
+        LocationPrivacyDialog(
+            onDismiss = { showLocationPrivacyDialog = false },
+            onAccept = {
+                showLocationPrivacyDialog = false
+                if (PrivacyConsentManager.accept(context)) {
+                    if (context.hasAnyLocationPermission()) {
+                        locateCurrentLocation()
+                    } else {
+                        locationPermissionLauncher.launch(LOCATION_PERMISSIONS)
+                    }
+                } else {
+                    Toast.makeText(context, "启用失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+    }
+
+    if (showMapPicker) {
+        MapPickerDialog(
+            initialLatitude = spacetimeAnchor?.coordinate?.first,
+            initialLongitude = spacetimeAnchor?.coordinate?.second,
+            initialName = spacetimeAnchor?.locationName,
+            onDismiss = { showMapPicker = false },
+            onPicked = { picked ->
+                showMapPicker = false
+                viewModel.applyPickedLocation(picked.name, picked.latitude, picked.longitude)
+                Toast.makeText(context, "已选择地点：${picked.name}", Toast.LENGTH_SHORT).show()
+            }
         )
     }
 

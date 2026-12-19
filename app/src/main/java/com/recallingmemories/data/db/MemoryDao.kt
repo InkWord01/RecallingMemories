@@ -39,6 +39,10 @@ interface MemoryDao {
     @Update
     suspend fun update(memory: MemoryEntity)
 
+    /** 只更新地点相关列，避免覆盖附件、人物等关联数据。 */
+    @Query("UPDATE memories SET locationName = :locationName, latitude = :latitude, longitude = :longitude WHERE id = :id")
+    suspend fun updateLocation(id: String, locationName: String?, latitude: Double?, longitude: Double?)
+
     @Delete
     suspend fun delete(memory: MemoryEntity)
 

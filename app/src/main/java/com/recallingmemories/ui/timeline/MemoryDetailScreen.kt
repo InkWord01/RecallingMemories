@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -66,7 +67,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
@@ -79,6 +82,9 @@ import com.recallingmemories.ui.component.AudioAttachmentItem
 import com.recallingmemories.ui.component.AvatarView
 import com.recallingmemories.ui.component.DateTimeCard
 import com.recallingmemories.ui.component.ThumbnailGrid
+import com.recallingmemories.ui.location.MapPickerDialog
+import com.recallingmemories.ui.location.formatCoordinates
+import com.recallingmemories.ui.theme.AppRadius
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -131,6 +137,9 @@ fun MemoryDetailScreen(
     var editMood by remember { mutableStateOf<String?>(null) }
     var editTimestamp by remember { mutableLongStateOf(0L) }
     var editLocationName by remember { mutableStateOf("") }
+    var editLatitude by remember { mutableStateOf<Double?>(null) }
+    var editLongitude by remember { mutableStateOf<Double?>(null) }
+    var showMapPicker by rememberSaveable { mutableStateOf(false) }
     var editPersonIds by remember { mutableStateOf(setOf<String>()) }
     var editRemovedAttachmentIds by remember { mutableStateOf(setOf<String>()) }
 
@@ -183,7 +192,20 @@ fun MemoryDetailScreen(
                             onClick = {
                                 memory?.let { mem ->
                                     val trimmedLocation = editLocationName.trim().takeIf { it.isNotBlank() }
-                                    val locationChanged = trimmedLocation != mem.locationName
+                                    val locationNameChanged = trimmedLocation != mem.locationName
+                                    val pickedLatitude = editLatitude
+                                    val pickedLongitude = editLongitude
+                                    val hasPickedCoordinates = pickedLatitude != null && pickedLongitude != null
+                                    val finalLatitude = when {
+                                        hasPickedCoordinates -> pickedLatitude
+                                        trimmedLocation == null && !locationNameChanged -> mem.latitude
+                                        else -> null
+                                    }
+                                    val finalLongitude = when {
+                                        hasPickedCoordinates -> pickedLongitude
+                                        trimmedLocation == null && !locationNameChanged -> mem.longitude
+                                        else -> null
+                                    }
                                     val selectedPeople = allPeople.filter { it.id.toString() in editPersonIds }
                                     val updated = mem.copy(
                                         text = editText,
@@ -191,8 +213,8 @@ fun MemoryDetailScreen(
                                         moodTag = editMood,
                                         createdAt = Date(editTimestamp.takeIf { it > 0L } ?: mem.createdAt.time),
                                         locationName = trimmedLocation,
-                                        latitude = if (locationChanged) null else mem.latitude,
-                                        longitude = if (locationChanged) null else mem.longitude,
+                                        latitude = finalLatitude,
+                                        longitude = finalLongitude,
                                         people = selectedPeople
                                     )
                                     val removedIds = mem.attachments
@@ -235,6 +257,8 @@ fun MemoryDetailScreen(
                                 newTag = ""
                                 editTimestamp = mem.createdAt.time
                                 editLocationName = mem.locationName.orEmpty()
+                                editLatitude = mem.latitude
+                                editLongitude = mem.longitude
                                 editPersonIds = mem.people.map { it.id.toString() }.toSet()
                                 editRemovedAttachmentIds = emptySet()
                                 isEditing = true
@@ -287,7 +311,20 @@ fun MemoryDetailScreen(
                     Spacer(modifier = Modifier.height(20.dp))
                     EditLocationSection(
                         locationName = editLocationName,
-                        onLocationNameChange = { editLocationName = it }
+                        latitude = editLatitude,
+                        longitude = editLongitude,
+                        onLocationNameChange = { newName ->
+                            editLocationName = newName
+                            // 手动改文字后旧坐标不再可信，清空等待重新地图选点或保存为纯文字地点。
+                            editLatitude = null
+                            editLongitude = null
+                        },
+                        onClearLocation = {
+                            editLocationName = ""
+                            editLatitude = null
+                            editLongitude = null
+                        },
+                        onMapPickClick = { showMapPicker = true }
                     )
 
                     Spacer(modifier = Modifier.height(20.dp))
@@ -322,6 +359,22 @@ fun MemoryDetailScreen(
                 }
             }
         }
+    }
+
+    if (showMapPicker) {
+        MapPickerDialog(
+            initialLatitude = editLatitude,
+            initialLongitude = editLongitude,
+            initialName = editLocationName.takeIf { it.isNotBlank() },
+            onDismiss = { showMapPicker = false },
+            onPicked = { picked ->
+                showMapPicker = false
+                editLocationName = picked.name
+                editLatitude = picked.latitude
+                editLongitude = picked.longitude
+                Toast.makeText(context, "已选择地点：${picked.name}", Toast.LENGTH_SHORT).show()
+            }
+        )
     }
 
     if (showDeleteDialog) {
@@ -473,7 +526,11 @@ private fun EditContent(
 @Composable
 private fun EditLocationSection(
     locationName: String,
-    onLocationNameChange: (String) -> Unit
+    latitude: Double?,
+    longitude: Double?,
+    onLocationNameChange: (String) -> Unit,
+    onClearLocation: () -> Unit,
+    onMapPickClick: () -> Unit
 ) {
     Text("地点", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(modifier = Modifier.height(8.dp))
@@ -485,7 +542,7 @@ private fun EditLocationSection(
         placeholder = { Text("添加地点，例如：南京市 · 玄武湖") },
         trailingIcon = if (locationName.isNotBlank()) {
             {
-                IconButton(onClick = { onLocationNameChange("") }) {
+                IconButton(onClick = onClearLocation) {
                     Icon(Icons.Default.Close, contentDescription = "清除地点")
                 }
             }
@@ -493,6 +550,37 @@ private fun EditLocationSection(
             null
         }
     )
+    Spacer(modifier = Modifier.height(8.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        OutlinedButton(
+            onClick = onMapPickClick,
+            modifier = Modifier.height(40.dp),
+            shape = RoundedCornerShape(AppRadius.chip),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.LocationOn,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("在地图上选点", fontSize = 13.sp)
+        }
+        if (latitude != null && longitude != null) {
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = "已记录坐标 ${formatCoordinates(latitude, longitude)}",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

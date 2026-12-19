@@ -753,6 +753,40 @@ class RecordViewModel @Inject constructor(
         }
     }
 
+    /**
+     * 应用地图选点返回的地点与坐标：保留用户已选时间，并丢弃仍在进行的旧定位结果。
+     */
+    fun applyPickedLocation(name: String?, latitude: Double, longitude: Double) {
+        if (!latitude.isFinite() || !longitude.isFinite()) return
+        if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return
+        if (currentDraftId.value == null) return
+        invalidatePendingLocation()
+        val anchor = spacetimeAnchor.value ?: SpacetimeAnchor(timestamp = Date()).also {
+            spacetimeAnchor.value = it
+        }
+        spacetimeAnchor.value = anchor.copy(
+            locationName = name?.trim()?.takeIf { it.isNotBlank() },
+            coordinate = Pair(latitude, longitude)
+        )
+        persistDraft()
+    }
+
+    /**
+     * 手动输入或清除地点名称：不保存坐标，避免文字地点与地图坐标不一致。
+     */
+    fun setManualLocation(name: String?) {
+        if (currentDraftId.value == null) return
+        invalidatePendingLocation()
+        val anchor = spacetimeAnchor.value ?: SpacetimeAnchor(timestamp = Date()).also {
+            spacetimeAnchor.value = it
+        }
+        spacetimeAnchor.value = anchor.copy(
+            locationName = name?.trim()?.takeIf { it.isNotBlank() },
+            coordinate = null
+        )
+        persistDraft()
+    }
+
     fun toggleMood(mood: String) {
         if (selectedMood.value == mood) {
             // 再点一次取消预设，保留当前指数由滑杆继续细调。
