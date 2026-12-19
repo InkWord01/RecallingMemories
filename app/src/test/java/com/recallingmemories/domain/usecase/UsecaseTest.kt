@@ -1,5 +1,6 @@
 package com.recallingmemories.domain.usecase
 
+import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.model.Person
 import org.junit.Assert.assertEquals
@@ -40,6 +41,25 @@ class SearchMemoriesUseCaseTest {
             dateRange = day..(day + 3_600_000L)
         )
         assertEquals(listOf(inRange.id), results.map { it.id })
+    }
+
+    @Test
+    fun filtersByMoodAttachmentAndLocation() {
+        val withPhoto = Memory(
+            text = "湖边日落",
+            locationName = "玄武湖",
+            moodTag = "平静",
+            attachments = listOf(Attachment(path = "photo.jpg"))
+        )
+        val noPhoto = Memory(text = "湖边散步", locationName = "玄武湖", moodTag = "平静")
+        val noLocation = Memory(text = "家里看书", moodTag = "平静")
+        val results = useCase(
+            memories = listOf(withPhoto, noPhoto, noLocation),
+            moodTag = "平静",
+            requireAttachments = true,
+            requireLocation = true
+        )
+        assertEquals(listOf(withPhoto.id), results.map { it.id })
     }
 }
 

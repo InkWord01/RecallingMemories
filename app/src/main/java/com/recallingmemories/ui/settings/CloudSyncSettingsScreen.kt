@@ -73,7 +73,7 @@ fun CloudSyncSettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("云同步设置") },
+                title = { Text("数据与备份") },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -88,60 +88,10 @@ fun CloudSyncSettingsScreen(
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
         ) {
-            // 开发中提示：云同步尚未实装，避免用户误以为数据已上云
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
-                    .background(
-                        color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f),
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "云同步功能尚未上线，当前页面仅在本机保存偏好设置，不会实际上传任何记忆或附件。数据安全请以应用内本地备份为准。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // 同步状态 Section
-            SectionHeader(title = "同步状态")
-            SettingToggleItem(
-                title = "启用云同步",
-                subtitle = "保存同步偏好（功能未上线，不会上传数据）",
-                checked = syncEnabled,
-                onCheckedChange = {
-                    syncEnabled = it
-                    cloudSyncService.setEnabled(it)
-                    if (it && !cloudSyncService.hasAgreed) {
-                        cloudSyncService.recordAgreement()
-                    }
-                }
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // 同步选项 Section
-            SectionHeader(title = "同步选项")
-            SettingToggleItem(
-                title = "包含媒体文件",
-                subtitle = "保存同步选项偏好（当前不会上传媒体）",
-                checked = includeMedia,
-                onCheckedChange = {
-                    includeMedia = it
-                    cloudSyncService.setIncludeMedia(it)
-                }
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // 数据管理 Section：本地完整备份/恢复（云同步尚未实装，以此作为数据安全核心）
-            SectionHeader(title = "数据管理")
-            // 备份
+            // 本地完整备份/恢复：数据安全的核心入口，放在页面最上方，减少用户寻找成本。
+            SectionHeader(title = "本地备份与恢复")
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -159,7 +109,7 @@ fun CloudSyncSettingsScreen(
                                         putExtra(android.content.Intent.EXTRA_STREAM, uri)
                                         addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     }
-                                    context.startActivity(android.content.Intent.createChooser(intent, "分享备份文件"))
+                                    context.startActivity(android.content.Intent.createChooser(intent, "保存或分享备份文件"))
                                 }
                             } else {
                                 toastMsg = "备份失败，请重试"
@@ -173,19 +123,19 @@ fun CloudSyncSettingsScreen(
                     Text(text = "备份全部数据", style = MaterialTheme.typography.bodyLarge)
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "导出数据库与附件为 zip，可保存到网盘或文件",
+                        text = "导出数据库与附件为 zip，可保存到网盘、文件或发给新手机",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 if (backupBusy) {
-                    androidx.compose.material3.CircularProgressIndicator(
+                    CircularProgressIndicator(
                         modifier = Modifier.height(20.dp),
                         strokeWidth = 2.dp
                     )
                 } else {
                     Icon(
-                        imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -195,7 +145,6 @@ fun CloudSyncSettingsScreen(
                 modifier = Modifier.padding(start = 16.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant
             )
-            // 恢复
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -213,14 +162,56 @@ fun CloudSyncSettingsScreen(
                     )
                 }
                 Icon(
-                    imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            HorizontalDivider(
-                modifier = Modifier.padding(start = 16.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // 云同步（尚未上线）：仅保留偏好设置，明确告知不会上传数据。
+            SectionHeader(title = "云同步（开发中）")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .background(
+                        color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "云同步功能尚未上线，当前仅在本机保存偏好设置，不会实际上传任何记忆或附件。换机或备份请优先使用上方本地备份。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            SettingToggleItem(
+                title = "启用云同步",
+                subtitle = "保存同步偏好（功能未上线，不会上传数据）",
+                checked = syncEnabled,
+                onCheckedChange = {
+                    syncEnabled = it
+                    cloudSyncService.setEnabled(it)
+                    if (it && !cloudSyncService.hasAgreed) {
+                        cloudSyncService.recordAgreement()
+                    }
+                }
+            )
+            SettingToggleItem(
+                title = "包含媒体文件",
+                subtitle = "保存同步选项偏好（当前不会上传媒体）",
+                checked = includeMedia,
+                onCheckedChange = {
+                    includeMedia = it
+                    cloudSyncService.setIncludeMedia(it)
+                }
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -228,7 +219,7 @@ fun CloudSyncSettingsScreen(
             // 隐私说明 Section
             SectionHeader(title = "隐私说明")
             Text(
-                text = "当前云同步功能尚未上线，您的记忆与附件不会上传到任何云服务器。这里的开关仅保存在本机，作为未来功能的偏好记录。应用已关闭系统自动云备份，请使用应用内本地备份保存数据。",
+                text = "您的记忆与附件默认只保存在本机，应用不会主动上传。安装包已关闭 Android 系统自动云备份；如需迁移或防止误删，请定期使用上方「备份全部数据」。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)

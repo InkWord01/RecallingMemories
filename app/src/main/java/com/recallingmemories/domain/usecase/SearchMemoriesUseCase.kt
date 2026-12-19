@@ -13,6 +13,7 @@ class SearchMemoriesUseCase @Inject constructor() {
         moodTag: String? = null,
         locationName: String? = null,
         requireAttachments: Boolean = false,
+        requireLocation: Boolean = false,
         dateRange: ClosedRange<Long>? = null
     ): List<Memory> {
         val tokens = keyword.split("\\s+".toRegex()).filter { it.isNotBlank() }
@@ -38,6 +39,7 @@ class SearchMemoriesUseCase @Inject constructor() {
             locationName?.let { if (memory.locationName != it) return@filter false }
 
             if (requireAttachments && memory.attachments.isEmpty()) return@filter false
+            if (requireLocation && memory.locationName.isNullOrBlank()) return@filter false
 
             dateRange?.let { range ->
                 val time = memory.createdAt.time

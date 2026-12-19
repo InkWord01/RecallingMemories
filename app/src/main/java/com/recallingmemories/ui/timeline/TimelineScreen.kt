@@ -140,7 +140,7 @@ fun TimelineScreen(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("云同步设置") },
+                        text = { Text("数据与备份") },
                         onClick = {
                             showMoreMenu = false
                             onMoreNavigate("cloud_sync")

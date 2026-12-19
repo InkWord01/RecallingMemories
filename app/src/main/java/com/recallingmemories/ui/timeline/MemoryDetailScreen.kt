@@ -1,6 +1,9 @@
 package com.recallingmemories.ui.timeline
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +26,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -30,10 +35,14 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -45,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -60,12 +70,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
+import com.recallingmemories.domain.mapper.MemoryMapper
 import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.Memory
+import com.recallingmemories.domain.model.Person
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.ui.component.AvatarView
+import com.recallingmemories.ui.component.DateTimeCard
+import com.recallingmemories.ui.component.ThumbnailGrid
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 private val MOOD_OPTIONS = listOf("平静", "愉悦", "舒畅", "忧郁", "低落", "顿悟", "激动", "怅然", "温柔")
@@ -80,6 +95,8 @@ fun MemoryDetailScreen(
 ) {
     val memory by viewModel.memory.collectAsState()
     val actionResult by viewModel.actionResult.collectAsState()
+    val allPeople by viewModel.allPeople.collectAsState()
+    val isSaving by viewModel.isSaving.collectAsState()
     val context = LocalContext.current
 
     LaunchedEffect(memoryId) {
@@ -111,6 +128,28 @@ fun MemoryDetailScreen(
     var editTags by remember { mutableStateOf(listOf<String>()) }
     var newTag by remember { mutableStateOf("") }
     var editMood by remember { mutableStateOf<String?>(null) }
+    var editTimestamp by remember { mutableLongStateOf(0L) }
+    var editLocationName by remember { mutableStateOf("") }
+    var editPersonIds by remember { mutableStateOf(setOf<String>()) }
+    var editRemovedAttachmentIds by remember { mutableStateOf(setOf<String>()) }
+
+    val editPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.addPendingAttachments(uris, context) { message ->
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun cancelEditing() {
+        viewModel.discardPendingAttachments()
+        editRemovedAttachmentIds = emptySet()
+        isEditing = false
+    }
+
+    BackHandler(enabled = isEditing) { if (!isSaving) cancelEditing() }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -126,23 +165,60 @@ fun MemoryDetailScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBackClick) {
+                    IconButton(onClick = {
+                        if (isEditing) {
+                            if (!isSaving) cancelEditing()
+                        } else {
+                            onBackClick()
+                        }
+                    }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
                 actions = {
                     if (isEditing) {
-                        IconButton(onClick = {
-                            memory?.let { mem ->
-                                viewModel.updateMemory(
-                                    mem.copy(text = editText, tags = editTags, moodTag = editMood)
-                                )
-                                isEditing = false
+                        IconButton(
+                            enabled = !isSaving,
+                            onClick = {
+                                memory?.let { mem ->
+                                    val trimmedLocation = editLocationName.trim().takeIf { it.isNotBlank() }
+                                    val locationChanged = trimmedLocation != mem.locationName
+                                    val selectedPeople = allPeople.filter { it.id.toString() in editPersonIds }
+                                    val updated = mem.copy(
+                                        text = editText,
+                                        tags = editTags,
+                                        moodTag = editMood,
+                                        createdAt = Date(editTimestamp.takeIf { it > 0L } ?: mem.createdAt.time),
+                                        locationName = trimmedLocation,
+                                        latitude = if (locationChanged) null else mem.latitude,
+                                        longitude = if (locationChanged) null else mem.longitude,
+                                        people = selectedPeople
+                                    )
+                                    val removedIds = mem.attachments
+                                        .filter { it.id.toString() in editRemovedAttachmentIds }
+                                        .map { it.id.toString() }
+                                    viewModel.saveEdits(
+                                        updated = updated,
+                                        personIds = selectedPeople.map { it.id.toString() },
+                                        removedAttachmentIds = removedIds,
+                                        onSaved = { isEditing = false },
+                                        onError = { message ->
+                                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                        }
+                                    )
+                                }
                             }
-                        }) {
-                            Icon(Icons.Default.Save, contentDescription = "保存")
+                        ) {
+                            if (isSaving) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(Icons.Default.Save, contentDescription = "保存")
+                            }
                         }
-                        IconButton(onClick = { isEditing = false }) {
+                        IconButton(onClick = { cancelEditing() }, enabled = !isSaving) {
                             Text("取消", style = MaterialTheme.typography.labelLarge)
                         }
                     } else {
@@ -151,10 +227,15 @@ fun MemoryDetailScreen(
                         }
                         IconButton(onClick = {
                             memory?.let { mem ->
+                                viewModel.discardPendingAttachments()
                                 editText = mem.text
                                 editTags = mem.tags
                                 editMood = mem.moodTag
                                 newTag = ""
+                                editTimestamp = mem.createdAt.time
+                                editLocationName = mem.locationName.orEmpty()
+                                editPersonIds = mem.people.map { it.id.toString() }.toSet()
+                                editRemovedAttachmentIds = emptySet()
                                 isEditing = true
                             }
                         }) {
@@ -177,6 +258,13 @@ fun MemoryDetailScreen(
                     .verticalScroll(rememberScrollState())
             ) {
                 if (isEditing) {
+                    DateTimeCard(
+                        initialTimestamp = editTimestamp.takeIf { it > 0L } ?: mem.createdAt.time,
+                        onTimestampChanged = { editTimestamp = it }
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
                     EditContent(
                         text = editText,
                         onTextChange = { editText = it },
@@ -194,6 +282,40 @@ fun MemoryDetailScreen(
                         mood = editMood,
                         onMoodChange = { editMood = if (editMood == it) null else it }
                     )
+
+                    Spacer(modifier = Modifier.height(20.dp))
+                    EditLocationSection(
+                        locationName = editLocationName,
+                        onLocationNameChange = { editLocationName = it }
+                    )
+
+                    Spacer(modifier = Modifier.height(20.dp))
+                    EditPeopleSection(
+                        allPeople = allPeople,
+                        selectedIds = editPersonIds,
+                        onToggle = { id ->
+                            editPersonIds = if (id in editPersonIds) editPersonIds - id else editPersonIds + id
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.height(20.dp))
+                    EditAttachmentsSection(
+                        attachments = mem.attachments.filter {
+                            it.id.toString() !in editRemovedAttachmentIds
+                        } + viewModel.pendingAttachments.map { MemoryMapper.toDomain(it) },
+                        onAddClick = { editPhotoPicker.launch("image/*") },
+                        onRemoveClick = { attachment ->
+                            val id = attachment.id.toString()
+                            val pending = viewModel.pendingAttachments.firstOrNull { it.id == id }
+                            if (pending != null) {
+                                viewModel.removePendingAttachment(pending)
+                            } else {
+                                editRemovedAttachmentIds = editRemovedAttachmentIds + id
+                            }
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.height(32.dp))
                 } else {
                     ReadContent(mem, onImageClick = { fullscreenImage = it })
                 }
@@ -265,7 +387,7 @@ private fun EditContent(
     mood: String?,
     onMoodChange: (String) -> Unit
 ) {
-    Text("此刻", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("记录内容", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(modifier = Modifier.height(8.dp))
     OutlinedTextField(
         value = text,
@@ -344,6 +466,124 @@ private fun EditContent(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun EditLocationSection(
+    locationName: String,
+    onLocationNameChange: (String) -> Unit
+) {
+    Text("地点", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(modifier = Modifier.height(8.dp))
+    OutlinedTextField(
+        value = locationName,
+        onValueChange = onLocationNameChange,
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        placeholder = { Text("添加地点，例如：南京市 · 玄武湖") },
+        trailingIcon = if (locationName.isNotBlank()) {
+            {
+                IconButton(onClick = { onLocationNameChange("") }) {
+                    Icon(Icons.Default.Close, contentDescription = "清除地点")
+                }
+            }
+        } else {
+            null
+        }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditPeopleSection(
+    allPeople: List<Person>,
+    selectedIds: Set<String>,
+    onToggle: (String) -> Unit
+) {
+    Text("和谁在一起", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(modifier = Modifier.height(8.dp))
+    if (allPeople.isEmpty()) {
+        Text(
+            text = "还没有添加人物，可在「我的 - 人物管理」中添加后再回来选择",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    } else {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            allPeople.forEach { person ->
+                val id = person.id.toString()
+                val selected = id in selectedIds
+                FilterChip(
+                    selected = selected,
+                    onClick = { onToggle(id) },
+                    label = { Text(person.name) },
+                    leadingIcon = if (selected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(FilterChipDefaults.IconSize)
+                            )
+                        }
+                    } else {
+                        null
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditAttachmentsSection(
+    attachments: List<Attachment>,
+    onAddClick: () -> Unit,
+    onRemoveClick: (Attachment) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("照片", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (attachments.isNotEmpty()) {
+            Text(
+                text = "${attachments.size} 张",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+    Spacer(modifier = Modifier.height(8.dp))
+    if (attachments.isNotEmpty()) {
+        ThumbnailGrid(
+            attachments = attachments,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (attachments.size == 1) 200.dp else 170.dp),
+            onRemoveClick = onRemoveClick
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+    }
+    OutlinedButton(
+        onClick = onAddClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.AddPhotoAlternate,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("添加照片")
     }
 }
 

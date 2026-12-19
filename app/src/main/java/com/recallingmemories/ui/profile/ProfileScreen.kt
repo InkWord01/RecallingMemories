@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Help
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Info
@@ -149,6 +150,15 @@ fun ProfileScreen(
                     title = "数据导出",
                     subtitle = "导出 Markdown 或 PDF",
                     onClick = onExportClick
+                )
+
+                SettingsDivider()
+
+                SettingsRow(
+                    icon = Icons.Default.Backup,
+                    title = "数据与备份",
+                    subtitle = "本地完整备份与恢复",
+                    onClick = onCloudSyncClick
                 )
             }
 

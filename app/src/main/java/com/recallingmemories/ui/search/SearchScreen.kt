@@ -1,6 +1,7 @@
 package com.recallingmemories.ui.search
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,15 +10,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -25,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -60,6 +67,9 @@ fun SearchScreen(
     var query by rememberSaveable { mutableStateOf("") }
     val results by viewModel.results.collectAsState()
     val hasSearched by viewModel.hasSearched.collectAsState()
+    val filters by viewModel.filters.collectAsState()
+    val moodOptions by viewModel.moodOptions.collectAsState()
+    val peopleOptions by viewModel.peopleOptions.collectAsState()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -110,16 +120,37 @@ fun SearchScreen(
                 shape = MaterialTheme.shapes.medium
             )
 
+            SearchFilterBar(
+                filters = filters,
+                moodOptions = moodOptions,
+                peopleOptions = peopleOptions,
+                onToggleAttachments = viewModel::toggleAttachments,
+                onToggleLocation = viewModel::toggleLocation,
+                onToggleDatePreset = viewModel::toggleDatePreset,
+                onToggleMood = viewModel::toggleMood,
+                onTogglePerson = viewModel::togglePerson,
+                onClearFilters = viewModel::clearFilters
+            )
+
             if (results.isEmpty()) {
                 EmptyStateView(
                     icon = Icons.Default.Search,
                     title = if (hasSearched) "没有找到相关记忆" else "搜索拾忆",
-                    message = if (hasSearched) "换个关键词试试，或检查是否输入了错别字" else "输入关键词，找回文字、地点、人物或标签里的记忆",
+                    message = if (hasSearched) {
+                        if (filters.isActive) "换个关键词，或清除部分筛选条件再试试" else "换个关键词试试，或检查是否输入了错别字"
+                    } else {
+                        "输入关键词，或点上方筛选按心情、人物、地点与时间找回记忆"
+                    },
+                    secondaryActionLabel = if (hasSearched && filters.isActive) "清除全部筛选" else null,
+                    onSecondaryAction = if (hasSearched && filters.isActive) viewModel::clearFilters else null,
                     modifier = Modifier.weight(1f)
                 )
             } else {
                 Text(
-                    text = "找到 ${results.size} 条记忆",
+                    text = buildString {
+                        append("找到 ${results.size} 条记忆")
+                        if (filters.activeCount > 0) append(" · 已筛选 ${filters.activeCount} 项")
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 20.dp, bottom = 6.dp)
@@ -143,6 +174,113 @@ fun SearchScreen(
             }
         }
     }
+}
+
+@Composable
+private fun SearchFilterBar(
+    filters: SearchFilters,
+    moodOptions: List<String>,
+    peopleOptions: List<com.recallingmemories.domain.model.Person>,
+    onToggleAttachments: () -> Unit,
+    onToggleLocation: () -> Unit,
+    onToggleDatePreset: (SearchDatePreset) -> Unit,
+    onToggleMood: (String) -> Unit,
+    onTogglePerson: (String) -> Unit,
+    onClearFilters: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SearchFilterChip(
+                selected = filters.requireAttachments,
+                label = "含照片",
+                onClick = onToggleAttachments
+            )
+            SearchFilterChip(
+                selected = filters.requireLocation,
+                label = "有地点",
+                onClick = onToggleLocation
+            )
+            listOf(
+                SearchDatePreset.LAST_7_DAYS,
+                SearchDatePreset.LAST_30_DAYS,
+                SearchDatePreset.THIS_YEAR
+            ).forEach { preset ->
+                SearchFilterChip(
+                    selected = filters.datePreset == preset,
+                    label = preset.label,
+                    onClick = { onToggleDatePreset(preset) }
+                )
+            }
+            if (filters.isActive) {
+                TextButton(onClick = onClearFilters) {
+                    Text("清除 ${filters.activeCount} 项")
+                }
+            }
+        }
+
+        if (moodOptions.isNotEmpty() || peopleOptions.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                moodOptions.forEach { mood ->
+                    SearchFilterChip(
+                        selected = filters.moodTag == mood,
+                        label = mood,
+                        onClick = { onToggleMood(mood) }
+                    )
+                }
+                peopleOptions.forEach { person ->
+                    val id = person.id.toString()
+                    SearchFilterChip(
+                        selected = filters.personId == id,
+                        label = "人物 · ${person.name}",
+                        onClick = { onTogglePerson(id) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchFilterChip(
+    selected: Boolean,
+    label: String,
+    onClick: () -> Unit
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        leadingIcon = if (selected) {
+            {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(FilterChipDefaults.IconSize)
+                )
+            }
+        } else {
+            null
+        }
+    )
 }
 
 @Composable
