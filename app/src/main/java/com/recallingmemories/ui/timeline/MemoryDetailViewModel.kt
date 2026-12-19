@@ -13,6 +13,7 @@ import com.recallingmemories.data.repository.PersonRepository
 import com.recallingmemories.domain.mapper.MemoryMapper
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.model.Person
+import com.recallingmemories.domain.usecase.MemoryEditPolicy
 import com.recallingmemories.domain.usecase.SaveMemoryUseCase
 import com.recallingmemories.service.AttachmentStore
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -93,9 +94,13 @@ class MemoryDetailViewModel @Inject constructor(
 
     /** 移除本次编辑刚添加的照片立即删除文件，避免取消编辑时残留孤立文件。 */
     fun removePendingAttachment(attachment: AttachmentEntity) {
-        if (pendingAttachments.remove(attachment)) {
+        val pathToDelete = MemoryEditPolicy.pathToDeleteOnRemove(
+            currentPaths = pendingAttachments.map { it.path },
+            removePath = attachment.path
+        )
+        if (pendingAttachments.remove(attachment) && pathToDelete != null) {
             viewModelScope.launch(Dispatchers.IO) {
-                AttachmentStore.deleteFile(attachment.path)
+                AttachmentStore.deleteFile(pathToDelete)
             }
         }
     }
@@ -103,10 +108,10 @@ class MemoryDetailViewModel @Inject constructor(
     /** 放弃编辑态新增的照片（取消编辑或页面销毁时调用）。 */
     fun discardPendingAttachments() {
         if (pendingAttachments.isEmpty()) return
-        val snapshot = pendingAttachments.toList()
+        val paths = MemoryEditPolicy.pathsToDeleteOnDiscard(pendingAttachments.map { it.path })
         pendingAttachments.clear()
         viewModelScope.launch(Dispatchers.IO) {
-            snapshot.forEach { AttachmentStore.deleteFile(it.path) }
+            paths.forEach { AttachmentStore.deleteFile(it) }
         }
     }
 
@@ -133,7 +138,9 @@ class MemoryDetailViewModel @Inject constructor(
                     personIds = personIds
                 )
                 if (result.isSuccess) {
-                    pendingAttachments.clear()
+                    if (MemoryEditPolicy.shouldClearPendingAfterSave(true)) {
+                        pendingAttachments.clear()
+                    }
                     removedAttachmentIds.forEach { id ->
                         runCatching { attachmentRepository.deleteById(id) }
                     }

@@ -69,11 +69,7 @@ class BackupService @Inject constructor(
         private const val ATTACHMENTS_NEW_DIR = "Attachments_restore_new"
         private const val DECRYPT_TEMP_PREFIX = "backup_decrypt_"
 
-        private const val MAX_ENTRIES = 20_000
-        private const val MAX_ENTRY_BYTES = 512L * 1024 * 1024
-        private const val MAX_TOTAL_BYTES = 2L * 1024 * 1024 * 1024
         private const val MAX_MANIFEST_BYTES = 512 * 1024
-        private const val SQLITE_HEADER = "SQLite format 3\u0000"
     }
 
     /**
@@ -238,20 +234,15 @@ class BackupService @Inject constructor(
                         var entry: ZipEntry? = zis.nextEntry
                         var entryCount = 0
                         var totalBytes = 0L
-                        val rootCanonical = stagingDir.canonicalPath
-                        val rootPrefix = rootCanonical + File.separator
 
                         while (entry != null) {
                             entryCount += 1
-                            if (entryCount > MAX_ENTRIES) {
+                            if (entryCount > BackupValidationPolicy.MAX_ENTRIES) {
                                 throw IOException("备份条目数量超过限制")
                             }
                             val entryName = entry.name
-                            val target = File(stagingDir, entryName)
-                            val targetCanonical = target.canonicalPath
-                            if (targetCanonical != rootCanonical && !targetCanonical.startsWith(rootPrefix)) {
-                                throw IOException("备份包含非法路径: $entryName")
-                            }
+                            val target = BackupValidationPolicy.resolveSafeTarget(stagingDir, entryName)
+                                ?: throw IOException("备份包含非法路径: $entryName")
                             if (entry.isDirectory) {
                                 target.mkdirs()
                             } else {
@@ -264,7 +255,7 @@ class BackupService @Inject constructor(
                                         if (read < 0) break
                                         entryBytes += read
                                         totalBytes += read
-                                        if (entryBytes > MAX_ENTRY_BYTES || totalBytes > MAX_TOTAL_BYTES) {
+                                        if (BackupValidationPolicy.exceedsSizeLimit(entryBytes, totalBytes)) {
                                             throw IOException("备份文件超过大小限制")
                                         }
                                         output.write(buffer, 0, read)
@@ -287,7 +278,7 @@ class BackupService @Inject constructor(
                 if (manifestFile.exists()) {
                     val manifest = JSONObject(manifestFile.readText(Charsets.UTF_8))
                     val expectedSha = manifest.optString("dbSha256", "")
-                    if (expectedSha.isNotBlank() && !expectedSha.equals(sha256(stagedDb), ignoreCase = true)) {
+                    if (!BackupValidationPolicy.checksumMatches(expectedSha, sha256(stagedDb))) {
                         throw IOException("数据库校验和不匹配")
                     }
                 }
@@ -466,7 +457,7 @@ class BackupService @Inject constructor(
             while (true) {
                 val entry = zis.nextEntry ?: break
                 count += 1
-                if (count > MAX_ENTRIES) {
+                if (count > BackupValidationPolicy.MAX_ENTRIES) {
                     throw IOException("备份条目数量超过限制")
                 }
                 if (!entry.isDirectory && entry.name.replace('\\', '/') == "manifest.json") {
@@ -564,7 +555,7 @@ class BackupService @Inject constructor(
         file.inputStream().use { input ->
             if (input.read(header) != 16) throw IOException("无法读取数据库文件头")
         }
-        if (String(header, Charsets.US_ASCII) != SQLITE_HEADER) {
+        if (!BackupValidationPolicy.hasValidSqliteHeader(header)) {
             throw IOException("数据库文件头无效")
         }
         val sqlite = SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)

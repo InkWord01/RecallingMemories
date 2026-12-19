@@ -15,6 +15,7 @@ import com.recallingmemories.data.repository.PersonRepository
 import com.recallingmemories.domain.mapper.MemoryMapper
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.model.SpacetimeAnchor
+import com.recallingmemories.domain.usecase.RecordSavePolicy
 import com.recallingmemories.domain.usecase.SaveMemoryUseCase
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.service.AudioRecorder
@@ -862,7 +863,7 @@ class RecordViewModel @Inject constructor(
         onSaved: (String) -> Unit = {},
         onError: (String) -> Unit = {}
     ) {
-        if (draftText.value.isBlank() && attachments.isEmpty()) {
+        if (!RecordSavePolicy.canSave(draftText.value, attachments.isNotEmpty())) {
             onError("请先写下内容或添加附件")
             return
         }
@@ -882,13 +883,7 @@ class RecordViewModel @Inject constructor(
 
         viewModelScope.launch {
             try {
-                val derivedMoodTag = moodSnapshot ?: when {
-                    scoreSnapshot < 20 -> "低落"
-                    scoreSnapshot < 40 -> "忧郁"
-                    scoreSnapshot < 60 -> "平静"
-                    scoreSnapshot < 80 -> "舒畅"
-                    else -> "愉悦"
-                }
+                val derivedMoodTag = RecordSavePolicy.deriveMoodTag(moodSnapshot, scoreSnapshot)
 
                 val memoryId = UUID.randomUUID()
                 val memory = Memory(

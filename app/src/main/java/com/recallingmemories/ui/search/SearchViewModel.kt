@@ -10,6 +10,7 @@ import com.recallingmemories.domain.model.SavedSearch
 import com.recallingmemories.domain.model.SearchDatePreset
 import com.recallingmemories.domain.model.SearchFilters
 import com.recallingmemories.domain.model.SearchSortOrder
+import com.recallingmemories.domain.usecase.SearchDateRangePolicy
 import com.recallingmemories.domain.usecase.SearchHistoryPolicy
 import com.recallingmemories.domain.usecase.SearchMemoriesUseCase
 import com.recallingmemories.service.SearchPreferencesService
@@ -22,7 +23,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Calendar
 import javax.inject.Inject
 
 @HiltViewModel
@@ -231,7 +231,7 @@ class SearchViewModel @Inject constructor(
                     moodTags = filtersSnapshot.moodTags,
                     requireAttachments = filtersSnapshot.requireAttachments,
                     requireLocation = filtersSnapshot.requireLocation,
-                    dateRange = dateRangeFor(filtersSnapshot.datePreset),
+                    dateRange = SearchDateRangePolicy.rangeFor(filtersSnapshot.datePreset),
                     sortOrder = sortSnapshot
                 )
             }
@@ -244,33 +244,5 @@ class SearchViewModel @Inject constructor(
                 _hasSearched.value = true
             }
         }
-    }
-
-    private fun dateRangeFor(preset: SearchDatePreset): ClosedRange<Long>? {
-        if (preset == SearchDatePreset.ALL) return null
-        val now = Calendar.getInstance()
-        val start = Calendar.getInstance().apply {
-            timeInMillis = now.timeInMillis
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-            when (preset) {
-                SearchDatePreset.LAST_7_DAYS -> add(Calendar.DAY_OF_YEAR, -6)
-                SearchDatePreset.LAST_30_DAYS -> add(Calendar.DAY_OF_YEAR, -29)
-                SearchDatePreset.THIS_YEAR -> {
-                    set(Calendar.DAY_OF_YEAR, 1)
-                }
-                SearchDatePreset.ALL -> Unit
-            }
-        }
-        val end = Calendar.getInstance().apply {
-            timeInMillis = now.timeInMillis
-            set(Calendar.HOUR_OF_DAY, 23)
-            set(Calendar.MINUTE, 59)
-            set(Calendar.SECOND, 59)
-            set(Calendar.MILLISECOND, 999)
-        }
-        return start.timeInMillis..end.timeInMillis
     }
 }

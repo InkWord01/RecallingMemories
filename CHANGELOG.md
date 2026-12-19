@@ -1,8 +1,13 @@
 # 拾忆 (RecallingMemories) - 版本规划与优化文档
 
-## 当前版本：v0.1.42 (Build 43)
+## 当前版本：v0.1.43 (Build 44)
 
 ### 近期更新
+- [x] 抽取并单测核心业务策略：`SearchDateRangePolicy`（搜索近 7 天/近 30 天/今年时间区间边界）、`RecordSavePolicy`（空白校验与心情标签五档回退）、`MemoryEditPolicy`（编辑期新增照片移除/放弃/保存成功生命周期）、`BackupValidationPolicy`（zip 路径穿越拦截、条目与总大小限制、数据库校验和与 SQLite 文件头校验），并接入对应 ViewModel / BackupService
+- [x] 新增 15 项纯逻辑单元测试（搜索日期区间、记录保存与心情分段、编辑照片清理、备份 ZIP 安全校验），总单元测试数提升至 98 项
+- [x] GitHub Actions CI 即使测试或 Lint 失败也会上传单元测试报告与 Lint 报告（HTML/TXT/XML）artifact，便于定位失败原因
+- [x] 新增 Android Release 工作流：推送 `v*` tag 自动从 GitHub Secrets 还原签名配置（`ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD`），运行测试与 Lint 后构建签名的 Release APK，生成 SHA-256 校验文件并自动创建 GitHub Release 上传产物
+- [x] 确认 `app/signing.properties` 与 `*.jks` / `*.keystore` 继续由 `.gitignore` 排除，签名与口令不入库
 - [x] 平板与横屏内容区最大宽度限制为 720dp 并居中，底部导航栏同步限宽，避免大屏拉伸；手机竖屏仍铺满
 - [x] 大字体适配：底部 Tab 由固定高度改为最小高度并允许文字随系统字号缩放，月份选择器/报告周期标题可换行居中，报告摘要标题自动让位，附件卡片标题与提示最多两行，避免 1.3x/1.5x 字体截断关键信息
 - [x] 无障碍语义补齐：心情滑块增加当前心情与分值描述，情绪趋势图（时光页与报告页）增加图表摘要语义，日历热力格增加「几月几日、几条记忆、是否已筛选」描述，分享卡片封面选择增加选中状态与用途描述，记录页格式工具栏补充「加粗/斜体/插入列表/插入表情」语义
