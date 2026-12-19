@@ -27,15 +27,19 @@ import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -59,6 +63,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.Memory
+import com.recallingmemories.domain.usecase.TimelineDateJumpPolicy
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.ui.component.EmptyStateView
 import com.recallingmemories.ui.component.PhotoThumbnail
@@ -69,6 +74,7 @@ import com.recallingmemories.ui.component.recappBackground
 import com.recallingmemories.ui.theme.AppRadius
 import com.recallingmemories.ui.theme.AppSpacing
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Calendar
 import java.util.Locale
 
@@ -92,6 +98,7 @@ fun TimelineScreen(
     val selectedDay by viewModel.selectedDay.collectAsState()
     val selectedMemory by viewModel.selectedMemory.collectAsState()
     var showMoreMenu by remember { mutableStateOf(false) }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
     // 待删除确认的记忆 id（来自详情 sheet 的删除按钮）。
     var pendingDeleteMemoryId by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
@@ -240,6 +247,7 @@ fun TimelineScreen(
                 onGoCurrent = if (isCurrentMonth) null else {
                     { viewModel.setMonth(now.first, now.second) }
                 },
+                onTitleClick = { showDatePicker = true },
                 onPreviousMonth = {
                     if (selectedMonth == 1) {
                         viewModel.setMonth(selectedYear - 1, 12)
@@ -445,6 +453,53 @@ fun TimelineScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (showDatePicker) {
+        val today = remember { LocalDate.now() }
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = TimelineDateJumpPolicy.toUtcDateMillis(selectedYear, selectedMonth),
+            yearRange = TimelineDateJumpPolicy.EARLIEST_YEAR..today.year,
+            selectableDates = remember(today) {
+                object : SelectableDates {
+                    override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                        TimelineDateJumpPolicy.isSelectableDate(utcTimeMillis, today)
+                }
+            }
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    enabled = pickerState.selectedDateMillis != null,
+                    onClick = {
+                        pickerState.selectedDateMillis?.let { millis ->
+                            val (year, month) = TimelineDateJumpPolicy.targetMonth(millis, today)
+                            viewModel.setMonth(year, month)
+                        }
+                        showDatePicker = false
+                    }
+                ) {
+                    Text("跳转")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("取消")
+                }
+            }
+        ) {
+            DatePicker(
+                state = pickerState,
+                title = {
+                    Text(
+                        text = "跳转到指定日期",
+                        modifier = Modifier.padding(start = 24.dp, top = 16.dp)
+                    )
+                },
+                showModeToggle = false
+            )
         }
     }
 
