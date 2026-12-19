@@ -11,8 +11,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -23,8 +25,27 @@ import java.util.zip.ZipOutputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** 恢复前向用户展示的备份摘要。 */
+data class BackupPreview(
+    val createdAt: Long,
+    val appVersionName: String,
+    val appVersionCode: Long,
+    val memoryCount: Int?,
+    val attachmentCount: Int,
+    val attachmentTotalBytes: Long,
+    val dbSizeBytes: Long,
+    val encrypted: Boolean
+)
+
+/** 检查备份文件的结果：可直接预览 / 需要口令 / 文件无法识别。 */
+sealed interface BackupInspection {
+    data class Ready(val preview: BackupPreview) : BackupInspection
+    data object PasswordRequired : BackupInspection
+    data class Error(val message: String) : BackupInspection
+}
+
 /**
- * 本地完整备份/恢复：把一致的数据库快照 + Attachments 目录打包为 zip，反之恢复。
+ * 本地完整备份/恢复：把一致的数据库快照 + Attachments 目录打包为 zip（可选 AES-256-GCM 加密），反之恢复。
  *
  * 恢复策略：Room 在 App 进程内常驻连接，无法热替换 .db 文件，故采用「待恢复」标记 +
  * 重启应用：恢复时在临时目录解压校验，校验通过后写入标记；App 启动时在后台线程替换
@@ -46,21 +67,36 @@ class BackupService @Inject constructor(
         private const val ATTACHMENTS_DIR = "Attachments"
         private const val ATTACHMENTS_ROLLBACK_DIR = "Attachments_rollback"
         private const val ATTACHMENTS_NEW_DIR = "Attachments_restore_new"
+        private const val DECRYPT_TEMP_PREFIX = "backup_decrypt_"
 
         private const val MAX_ENTRIES = 20_000
         private const val MAX_ENTRY_BYTES = 512L * 1024 * 1024
         private const val MAX_TOTAL_BYTES = 2L * 1024 * 1024 * 1024
+        private const val MAX_MANIFEST_BYTES = 512 * 1024
         private const val SQLITE_HEADER = "SQLite format 3\u0000"
     }
 
-    /** 导出完整备份（一致数据库快照 + 附件）为 zip，返回文件路径；失败返回 null。 */
-    suspend fun exportBackup(): String? = withContext(Dispatchers.IO) {
+    /**
+     * 导出完整备份（一致数据库快照 + 附件）为 zip，返回文件路径；失败返回 null。
+     * @param password 为空时导出普通 zip；非空时导出 AES-256-GCM 加密备份（文件名带「_加密」）。
+     */
+    suspend fun exportBackup(password: String? = null): String? = withContext(Dispatchers.IO) {
         var zipFile: File? = null
+        var plainZipFile: File? = null
         try {
             val dir = File(context.cacheDir, BACKUP_DIR).apply { mkdirs() }
-            val fileName = "拾忆备份_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())}.zip"
+            // 清理上次异常退出残留的临时明文包
+            dir.listFiles()?.filter { it.isFile && it.name.startsWith("plain_") }?.forEach { it.delete() }
+            val encrypted = !password.isNullOrBlank()
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())
+            val fileName = "拾忆备份_${stamp}${if (encrypted) "_加密" else ""}.zip"
             val outFile = File(dir, fileName)
             zipFile = outFile
+            val zipTarget = if (encrypted) {
+                File(dir, "plain_${stamp}_${System.nanoTime()}.zip").also { plainZipFile = it }
+            } else {
+                outFile
+            }
 
             val snapshotDir = File(context.cacheDir, "backup_snapshot").apply {
                 deleteRecursively()
@@ -73,8 +109,9 @@ class BackupService @Inject constructor(
                     ?.filter { it.isFile }
                     ?.sortedBy { it.name }
                     ?: emptyList()
+                val memoryCount = countMemories(snapshotDb)
 
-                ZipOutputStream(outFile.outputStream().buffered()).use { zos ->
+                ZipOutputStream(zipTarget.outputStream().buffered()).use { zos ->
                     val manifest = JSONObject().apply {
                         put("formatVersion", 2)
                         put("createdAt", System.currentTimeMillis())
@@ -83,7 +120,9 @@ class BackupService @Inject constructor(
                         put("dbFile", "db/$DB_NAME")
                         put("dbSize", snapshotDb.length())
                         put("dbSha256", sha256(snapshotDb))
+                        if (memoryCount != null) put("memoryCount", memoryCount)
                         put("attachmentCount", attachments.size)
+                        put("attachmentsTotalBytes", attachments.sumOf { it.length() })
                         put(
                             "attachments",
                             JSONArray().apply {
@@ -107,108 +146,178 @@ class BackupService @Inject constructor(
             } finally {
                 snapshotDir.deleteRecursively()
             }
+
+            if (encrypted) {
+                val chars = password!!.toCharArray()
+                try {
+                    zipTarget.inputStream().buffered().use { input ->
+                        outFile.outputStream().buffered().use { output ->
+                            BackupCrypto.encrypt(input, output, chars)
+                        }
+                    }
+                } finally {
+                    chars.fill('\u0000')
+                    zipTarget.delete()
+                }
+            }
             outFile.absolutePath
         } catch (e: Exception) {
             Log.e(TAG, "导出备份失败", e)
             zipFile?.delete()
+            plainZipFile?.delete()
             null
         }
     }
 
     /**
+     * 读取备份文件并解析 manifest，用于恢复前预览。
+     * 加密备份在未提供口令时返回 [BackupInspection.PasswordRequired]；
+     * 提供口令后会完整解密校验文件认证标签，再返回摘要。
+     */
+    suspend fun inspectBackup(zipUri: Uri, password: String? = null): BackupInspection =
+        withContext(Dispatchers.IO) {
+            try {
+                val encrypted = isEncryptedBackup(zipUri)
+                if (encrypted) {
+                    if (password.isNullOrEmpty()) {
+                        return@withContext BackupInspection.PasswordRequired
+                    }
+                    val temp = File(context.cacheDir, "$DECRYPT_TEMP_PREFIX${System.nanoTime()}.zip")
+                    try {
+                        decryptBackupToFile(zipUri, password, temp)
+                        val manifest = temp.inputStream().buffered().use { readManifestFromZip(it) }
+                        BackupInspection.Ready(buildPreview(manifest, encrypted = true))
+                    } finally {
+                        temp.delete()
+                    }
+                } else {
+                    val stream = context.contentResolver.openInputStream(zipUri)
+                        ?: return@withContext BackupInspection.Error("无法打开备份文件")
+                    val manifest = stream.use { readManifestFromZip(it) }
+                    BackupInspection.Ready(buildPreview(manifest, encrypted = false))
+                }
+            } catch (e: BackupCryptoException) {
+                Log.w(TAG, "检查加密备份失败: ${e.message}")
+                BackupInspection.Error("口令不正确或备份已损坏")
+            } catch (e: Exception) {
+                Log.e(TAG, "检查备份文件失败", e)
+                BackupInspection.Error("无法识别该文件，请选择拾忆导出的备份 zip")
+            }
+        }
+
+    /**
      * 从 zip Uri 恢复：在 staging 目录解压、限制大小与路径、校验数据库和校验和，
      * 全部通过后写入同步落盘的待恢复标记，由 App 启动阶段替换 DB/附件。
+     * @param password 加密备份的口令；普通备份可为空。
      */
-    suspend fun restoreBackup(zipUri: Uri): Boolean = withContext(Dispatchers.IO) {
-        val stagingDir = File(context.filesDir, STAGING_DIR)
-        try {
-            stagingDir.deleteRecursively()
-            stagingDir.mkdirs()
+    suspend fun restoreBackup(zipUri: Uri, password: String? = null): Boolean =
+        withContext(Dispatchers.IO) {
+            val stagingDir = File(context.filesDir, STAGING_DIR)
+            var decryptedFile: File? = null
+            try {
+                stagingDir.deleteRecursively()
+                stagingDir.mkdirs()
 
-            val input = context.contentResolver.openInputStream(zipUri) ?: return@withContext false
-            input.use { rawInput ->
-                ZipInputStream(rawInput.buffered()).use { zis ->
-                    var entry: ZipEntry? = zis.nextEntry
-                    var entryCount = 0
-                    var totalBytes = 0L
-                    val rootCanonical = stagingDir.canonicalPath
-                    val rootPrefix = rootCanonical + File.separator
+                val encrypted = isEncryptedBackup(zipUri)
+                val inputStream: InputStream = if (encrypted) {
+                    if (password.isNullOrEmpty()) {
+                        stagingDir.deleteRecursively()
+                        return@withContext false
+                    }
+                    val temp = File(context.cacheDir, "$DECRYPT_TEMP_PREFIX${System.nanoTime()}.zip")
+                    decryptedFile = temp
+                    decryptBackupToFile(zipUri, password, temp)
+                    temp.inputStream()
+                } else {
+                    context.contentResolver.openInputStream(zipUri)
+                        ?: return@withContext false
+                }
 
-                    while (entry != null) {
-                        entryCount += 1
-                        if (entryCount > MAX_ENTRIES) {
-                            throw IOException("备份条目数量超过限制")
-                        }
-                        val entryName = entry.name
-                        val target = File(stagingDir, entryName)
-                        val targetCanonical = target.canonicalPath
-                        if (targetCanonical != rootCanonical && !targetCanonical.startsWith(rootPrefix)) {
-                            throw IOException("备份包含非法路径: $entryName")
-                        }
-                        if (entry.isDirectory) {
-                            target.mkdirs()
-                        } else {
-                            target.parentFile?.mkdirs()
-                            var entryBytes = 0L
-                            target.outputStream().buffered().use { output ->
-                                val buffer = ByteArray(64 * 1024)
-                                while (true) {
-                                    val read = zis.read(buffer)
-                                    if (read < 0) break
-                                    entryBytes += read
-                                    totalBytes += read
-                                    if (entryBytes > MAX_ENTRY_BYTES || totalBytes > MAX_TOTAL_BYTES) {
-                                        throw IOException("备份文件超过大小限制")
+                inputStream.use { rawInput ->
+                    ZipInputStream(rawInput.buffered()).use { zis ->
+                        var entry: ZipEntry? = zis.nextEntry
+                        var entryCount = 0
+                        var totalBytes = 0L
+                        val rootCanonical = stagingDir.canonicalPath
+                        val rootPrefix = rootCanonical + File.separator
+
+                        while (entry != null) {
+                            entryCount += 1
+                            if (entryCount > MAX_ENTRIES) {
+                                throw IOException("备份条目数量超过限制")
+                            }
+                            val entryName = entry.name
+                            val target = File(stagingDir, entryName)
+                            val targetCanonical = target.canonicalPath
+                            if (targetCanonical != rootCanonical && !targetCanonical.startsWith(rootPrefix)) {
+                                throw IOException("备份包含非法路径: $entryName")
+                            }
+                            if (entry.isDirectory) {
+                                target.mkdirs()
+                            } else {
+                                target.parentFile?.mkdirs()
+                                var entryBytes = 0L
+                                target.outputStream().buffered().use { output ->
+                                    val buffer = ByteArray(64 * 1024)
+                                    while (true) {
+                                        val read = zis.read(buffer)
+                                        if (read < 0) break
+                                        entryBytes += read
+                                        totalBytes += read
+                                        if (entryBytes > MAX_ENTRY_BYTES || totalBytes > MAX_TOTAL_BYTES) {
+                                            throw IOException("备份文件超过大小限制")
+                                        }
+                                        output.write(buffer, 0, read)
                                     }
-                                    output.write(buffer, 0, read)
                                 }
                             }
+                            zis.closeEntry()
+                            entry = zis.nextEntry
                         }
-                        zis.closeEntry()
-                        entry = zis.nextEntry
                     }
                 }
-            }
 
-            val stagedDb = File(stagingDir, "db/$DB_NAME")
-            if (!stagedDb.exists()) {
-                throw IOException("备份缺少数据库文件")
-            }
-            validateDatabaseFile(stagedDb)
-
-            val manifestFile = File(stagingDir, "manifest.json")
-            if (manifestFile.exists()) {
-                val manifest = JSONObject(manifestFile.readText(Charsets.UTF_8))
-                val expectedSha = manifest.optString("dbSha256", "")
-                if (expectedSha.isNotBlank() && !expectedSha.equals(sha256(stagedDb), ignoreCase = true)) {
-                    throw IOException("数据库校验和不匹配")
+                val stagedDb = File(stagingDir, "db/$DB_NAME")
+                if (!stagedDb.exists()) {
+                    throw IOException("备份缺少数据库文件")
                 }
-            }
-            // 校验过程可能生成临时 -wal/-shm，不纳入待恢复目录。
-            File(stagingDir, "db/$DB_NAME-wal").delete()
-            File(stagingDir, "db/$DB_NAME-shm").delete()
+                validateDatabaseFile(stagedDb)
 
-            val pendingDir = File(context.filesDir, PENDING_DIR)
-            if (pendingDir.exists()) pendingDir.deleteRecursively()
-            if (!stagingDir.renameTo(pendingDir)) {
-                stagingDir.copyRecursively(pendingDir, overwrite = true)
+                val manifestFile = File(stagingDir, "manifest.json")
+                if (manifestFile.exists()) {
+                    val manifest = JSONObject(manifestFile.readText(Charsets.UTF_8))
+                    val expectedSha = manifest.optString("dbSha256", "")
+                    if (expectedSha.isNotBlank() && !expectedSha.equals(sha256(stagedDb), ignoreCase = true)) {
+                        throw IOException("数据库校验和不匹配")
+                    }
+                }
+                // 校验过程可能生成临时 -wal/-shm，不纳入待恢复目录。
+                File(stagingDir, "db/$DB_NAME-wal").delete()
+                File(stagingDir, "db/$DB_NAME-shm").delete()
+
+                val pendingDir = File(context.filesDir, PENDING_DIR)
+                if (pendingDir.exists()) pendingDir.deleteRecursively()
+                if (!stagingDir.renameTo(pendingDir)) {
+                    stagingDir.copyRecursively(pendingDir, overwrite = true)
+                    stagingDir.deleteRecursively()
+                }
+                val committed = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_PENDING_RESTORE, pendingDir.absolutePath)
+                    .commit()
+                if (!committed) {
+                    pendingDir.deleteRecursively()
+                    return@withContext false
+                }
+                true
+            } catch (e: Exception) {
+                Log.e(TAG, "解析备份文件失败", e)
                 stagingDir.deleteRecursively()
+                false
+            } finally {
+                decryptedFile?.delete()
             }
-            val committed = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit()
-                .putString(KEY_PENDING_RESTORE, pendingDir.absolutePath)
-                .commit()
-            if (!committed) {
-                pendingDir.deleteRecursively()
-                return@withContext false
-            }
-            true
-        } catch (e: Exception) {
-            Log.e(TAG, "解析备份文件失败", e)
-            stagingDir.deleteRecursively()
-            false
         }
-    }
 
     /**
      * App.onCreate 早期在后台线程调用：若存在待恢复标记，替换 DB 文件与附件。
@@ -329,6 +438,95 @@ class BackupService @Inject constructor(
             return false
         }
     }
+
+    private fun isEncryptedBackup(uri: Uri): Boolean = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            BackupCrypto.looksEncrypted(input)
+        } ?: false
+    }.getOrDefault(false)
+
+    private fun decryptBackupToFile(uri: Uri, password: String, dest: File) {
+        val stream = context.contentResolver.openInputStream(uri)
+            ?: throw IOException("无法打开备份文件")
+        stream.use { input ->
+            dest.outputStream().buffered().use { output ->
+                val chars = password.toCharArray()
+                try {
+                    BackupCrypto.decrypt(input, output, chars)
+                } finally {
+                    chars.fill('\u0000')
+                }
+            }
+        }
+    }
+
+    private fun readManifestFromZip(input: InputStream): JSONObject {
+        ZipInputStream(input.buffered()).use { zis ->
+            var count = 0
+            while (true) {
+                val entry = zis.nextEntry ?: break
+                count += 1
+                if (count > MAX_ENTRIES) {
+                    throw IOException("备份条目数量超过限制")
+                }
+                if (!entry.isDirectory && entry.name.replace('\\', '/') == "manifest.json") {
+                    val out = ByteArrayOutputStream()
+                    val buffer = ByteArray(8 * 1024)
+                    var total = 0
+                    while (true) {
+                        val read = zis.read(buffer)
+                        if (read < 0) break
+                        total += read
+                        if (total > MAX_MANIFEST_BYTES) {
+                            throw IOException("备份描述文件过大")
+                        }
+                        out.write(buffer, 0, read)
+                    }
+                    return JSONObject(String(out.toByteArray(), Charsets.UTF_8))
+                }
+            }
+        }
+        throw IOException("备份缺少 manifest.json")
+    }
+
+    private fun buildPreview(manifest: JSONObject, encrypted: Boolean): BackupPreview {
+        val formatVersion = manifest.optInt("formatVersion", 0)
+        if (formatVersion < 2 || manifest.optString("dbFile").isBlank()) {
+            throw IOException("不支持的备份格式")
+        }
+        val attachments = manifest.optJSONArray("attachments")
+        var totalBytes = 0L
+        if (attachments != null) {
+            for (index in 0 until attachments.length()) {
+                val item = attachments.optJSONObject(index) ?: continue
+                totalBytes += item.optLong("size", 0L)
+            }
+        }
+        val manifestTotal = manifest.optLong("attachmentsTotalBytes", -1L)
+        if (manifestTotal >= 0 && totalBytes == 0L) totalBytes = manifestTotal
+        val memoryCount = if (manifest.has("memoryCount")) manifest.optInt("memoryCount", 0) else null
+        return BackupPreview(
+            createdAt = manifest.optLong("createdAt", 0L),
+            appVersionName = manifest.optString("appVersionName", ""),
+            appVersionCode = manifest.optLong("appVersionCode", 0L),
+            memoryCount = memoryCount,
+            attachmentCount = manifest.optInt("attachmentCount", attachments?.length() ?: 0),
+            attachmentTotalBytes = totalBytes,
+            dbSizeBytes = manifest.optLong("dbSize", 0L),
+            encrypted = encrypted
+        )
+    }
+
+    private fun countMemories(dbFile: File): Int? = runCatching {
+        val sqlite = SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+        try {
+            sqlite.rawQuery("SELECT COUNT(*) FROM memories", null).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getInt(0) else 0
+            }
+        } finally {
+            runCatching { sqlite.close() }
+        }
+    }.getOrNull()
 
     private suspend fun snapshotDatabase(destFile: File) {
         // 先做 WAL checkpoint，使主数据库包含已提交数据；随后在写事务中复制主库文件，
