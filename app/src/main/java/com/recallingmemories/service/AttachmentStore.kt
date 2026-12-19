@@ -113,6 +113,44 @@ class AttachmentStore @Inject constructor(
             }
         }
 
+        /**
+         * 把本地临时文件（例如相机拍摄的缓存照片）复制到内部 Attachments 目录；
+         * 大小限制与原子写入策略与 [saveFromUri] 一致。应在 IO 线程调用。
+         */
+        fun saveFromFile(
+            source: File,
+            kindRaw: String = "photo",
+            extension: String = "jpg"
+        ): com.recallingmemories.data.model.AttachmentEntity? {
+            if (!source.exists() || source.length() <= 0L || source.length() > MAX_ATTACHMENT_BYTES) return null
+            val safeExtension = extension.takeIf { it.matches(Regex("[a-zA-Z0-9]{1,8}")) } ?: "jpg"
+            val filename = "${UUID.randomUUID()}.${safeExtension.lowercase()}"
+            val finalFile = File(getRootDir(), filename)
+            val tempFile = File(getRootDir(), "$filename.tmp")
+            return try {
+                source.inputStream().use { input ->
+                    tempFile.outputStream().buffered().use { output ->
+                        copyWithLimit(input, output, MAX_ATTACHMENT_BYTES)
+                    }
+                }
+                if (finalFile.exists()) finalFile.delete()
+                if (!tempFile.renameTo(finalFile)) {
+                    tempFile.copyTo(finalFile, overwrite = true)
+                    tempFile.delete()
+                }
+                com.recallingmemories.data.model.AttachmentEntity(
+                    id = UUID.randomUUID().toString(),
+                    kindRaw = kindRaw,
+                    path = filename,
+                    createdAt = System.currentTimeMillis()
+                )
+            } catch (e: Exception) {
+                tempFile.delete()
+                finalFile.delete()
+                null
+            }
+        }
+
         private fun resolveExtension(mimeType: String?, uri: Uri): String {
             val fromMime = mimeType?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
                 ?.takeIf { it.matches(Regex("[a-zA-Z0-9]{1,8}")) }

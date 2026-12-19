@@ -163,6 +163,6 @@ The manifest declares minimal runtime permissions (fine/coarse location, legacy 
 - **Tags** are stored on `MemoryEntity` as a comma-separated string and mapped to/from domain lists in `MemoryMapper` (commas in a tag become full-width `，`).
 - **Write path**: `SaveMemoryUseCase` is the transactional entry point; `RecordViewModel.save` uses it. Some other screens write directly through repositories — check the surrounding feature before choosing a pattern.
 - **Cloud sync** is preference/state plumbing (`CloudSyncService`) rather than a real WebDAV sync implementation.
-- **Versioning**: bump `versionCode` and `versionName` patch for every testable change (currently 0.1.26 / code 27). About/Profile screens read `BuildConfig.VERSION_NAME` where possible.
+- **Versioning**: bump `versionCode` and `versionName` patch for every testable change (currently 0.1.27 / code 28). About/Profile screens read `BuildConfig.VERSION_NAME` where possible.
 - **Backup/restore**: exports take a consistent snapshot (`PRAGMA wal_checkpoint(TRUNCATE)` + checked write transaction), validate zip bounds/path traversal/SQLite integrity/SHA-256, and restore on next launch before Room opens with rollback on failure.
 - **Search / OnThisDay**: consolidated on `SearchMemoriesUseCase` and `OnThisDayUseCase`; legacy service wrappers delegate to them.

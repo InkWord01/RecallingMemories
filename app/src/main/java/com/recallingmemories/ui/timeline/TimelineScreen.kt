@@ -1,5 +1,6 @@
 package com.recallingmemories.ui.timeline
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -118,6 +119,18 @@ fun TimelineScreen(
                     expanded = showMoreMenu,
                     onDismissRequest = { showMoreMenu = false }
                 ) {
+                    DropdownMenuItem(
+                        text = { Text("随机回顾") },
+                        onClick = {
+                            showMoreMenu = false
+                            val randomMemory = allMemories.randomOrNull()
+                            if (randomMemory != null) {
+                                onMemoryClick(randomMemory.id.toString())
+                            } else {
+                                Toast.makeText(context, "还没有记忆，先记录第一条吧", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    )
                     DropdownMenuItem(
                         text = { Text("那年今日") },
                         onClick = {

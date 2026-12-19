@@ -1,6 +1,7 @@
 package com.recallingmemories.ui.record
 
 import android.content.ClipboardManager
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Mic
@@ -70,6 +72,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.core.content.FileProvider
 import com.recallingmemories.data.model.AttachmentEntity
 import com.recallingmemories.data.model.PersonEntity
 import com.recallingmemories.domain.model.Attachment
@@ -87,6 +90,7 @@ import com.recallingmemories.ui.component.ThumbnailGrid
 import com.recallingmemories.ui.theme.AppRadius
 import com.recallingmemories.ui.theme.AppSpacing
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.Date
 import java.util.UUID
 
@@ -156,6 +160,44 @@ fun RecordScreen(
             viewModel.addAttachmentsFromUris(uris, context) { message ->
                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+
+    // 直接调用系统相机拍照：写入 cache/camera 临时文件，成功后复制进附件目录并清理临时文件。
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val capturedFile = pendingCameraFile
+        pendingCameraFile = null
+        if (success && capturedFile != null && capturedFile.exists()) {
+            viewModel.addCapturedPhoto(capturedFile) { message ->
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            capturedFile?.let { runCatching { if (it.exists()) it.delete() } }
+        }
+    }
+
+    fun launchCamera() {
+        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+        // 清理一天前异常中断遗留的缓存照片，避免长期占用缓存空间。
+        val cutoff = System.currentTimeMillis() - 24L * 60 * 60 * 1000
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile && file.lastModified() < cutoff) runCatching { file.delete() }
+        }
+        val file = File(dir, "capture_${System.currentTimeMillis()}.jpg")
+        val uri: Uri = try {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        } catch (_: Exception) {
+            Toast.makeText(context, "无法准备拍照文件", Toast.LENGTH_SHORT).show()
+            return
+        }
+        pendingCameraFile = file
+        runCatching { cameraLauncher.launch(uri) }.onFailure {
+            pendingCameraFile = null
+            runCatching { if (file.exists()) file.delete() }
+            Toast.makeText(context, "无法打开相机，请检查设备相机应用", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -465,14 +507,25 @@ fun RecordScreen(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     AttachmentOptionCard(
+                        icon = Icons.Default.CameraAlt,
+                        title = "拍照",
+                        hint = "直接拍一张",
+                        iconBackgroundColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                        iconTint = MaterialTheme.colorScheme.primary,
+                        onClick = { launchCamera() },
+                        modifier = Modifier.weight(1f)
+                    )
+                    AttachmentOptionCard(
                         icon = Icons.Default.AddPhotoAlternate,
                         title = "照片",
-                        hint = "可一次多选",
+                        hint = "相册多选",
                         iconBackgroundColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f),
                         iconTint = MaterialTheme.colorScheme.tertiary,
                         onClick = { photoPickerLauncher.launch("image/*") },
                         modifier = Modifier.weight(1f)
                     )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     AttachmentOptionCard(
                         icon = Icons.Default.LocationOn,
                         title = "位置",
@@ -493,8 +546,6 @@ fun RecordScreen(
                         },
                         modifier = Modifier.weight(1f)
                     )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     AttachmentOptionCard(
                         icon = Icons.Default.Mic,
                         title = "语音",
@@ -504,16 +555,16 @@ fun RecordScreen(
                         onClick = { pendingAudioAction = true },
                         modifier = Modifier.weight(1f)
                     )
-                    AttachmentOptionCard(
-                        icon = Icons.Default.Person,
-                        title = "人物",
-                        hint = if (selectedPeople.isEmpty()) "和谁一起" else "${selectedPeople.size}人同行",
-                        iconBackgroundColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                        iconTint = MaterialTheme.colorScheme.primary,
-                        onClick = { showPeoplePicker = true },
-                        modifier = Modifier.weight(1f)
-                    )
                 }
+                AttachmentOptionCard(
+                    icon = Icons.Default.Person,
+                    title = "人物",
+                    hint = if (selectedPeople.isEmpty()) "选择和谁在一起" else "已选择 ${selectedPeople.size} 人，点击可继续添加",
+                    iconBackgroundColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    onClick = { showPeoplePicker = true },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             // 已选人物（点击可移除）
@@ -703,7 +754,8 @@ fun RecordScreen(
         AddTagBottomSheet(
             existingTags = tags,
             onDismiss = { showAddTagSheet = false },
-            onTagAdded = { viewModel.addTag(it) }
+            onTagAdded = { viewModel.addTag(it) },
+            recentTags = viewModel.recentTags.toList()
         )
     }
 
@@ -814,6 +866,13 @@ private fun PeoplePickerDialog(
     onPersonSelected: (PersonEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
+    var searchQuery by remember { mutableStateOf("") }
+    val filteredPeople = remember(availablePeople, searchQuery) {
+        val keyword = searchQuery.trim()
+        if (keyword.isBlank()) availablePeople
+        else availablePeople.filter { it.name.contains(keyword, ignoreCase = true) }
+    }
+
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("选择人物") },
@@ -825,42 +884,66 @@ private fun PeoplePickerDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {
-                    availablePeople.forEach { person ->
-                        val isSelected = selectedPeople.any { it.id == person.id }
-                        Surface(
-                            onClick = { onPersonSelected(person) },
-                            shape = MaterialTheme.shapes.medium,
-                            color = if (isSelected) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surface
-                            }
+                Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("搜索人物") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    if (filteredPeople.isEmpty()) {
+                        Text(
+                            text = "没有找到匹配的人物",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .heightIn(max = 360.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(AppSpacing.md),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                AvatarView(
-                                    name = person.name,
-                                    modifier = Modifier.size(40.dp)
-                                )
-                                Spacer(modifier = Modifier.width(AppSpacing.md))
-                                Text(
-                                    text = person.name,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (isSelected) {
-                                    Text(
-                                        text = "已选择",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
+                            filteredPeople.forEach { person ->
+                                val isSelected = selectedPeople.any { it.id == person.id }
+                                Surface(
+                                    onClick = { onPersonSelected(person) },
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surface
+                                    }
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(AppSpacing.md),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        AvatarView(
+                                            name = person.name,
+                                            imagePath = person.avatarPath,
+                                            modifier = Modifier.size(40.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(AppSpacing.md))
+                                        Text(
+                                            text = person.name,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (isSelected) {
+                                            Text(
+                                                text = "已选择",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

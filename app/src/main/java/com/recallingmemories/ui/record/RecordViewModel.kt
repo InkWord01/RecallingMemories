@@ -9,7 +9,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.recallingmemories.data.model.AttachmentEntity
 import com.recallingmemories.data.model.PersonEntity
+import com.recallingmemories.data.repository.MemoryRepository
 import com.recallingmemories.data.repository.PersonRepository
+import com.recallingmemories.domain.mapper.MemoryMapper
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.model.SpacetimeAnchor
 import com.recallingmemories.domain.usecase.SaveMemoryUseCase
@@ -36,6 +38,7 @@ import kotlin.math.roundToInt
 @HiltViewModel
 class RecordViewModel @Inject constructor(
     private val personRepository: PersonRepository,
+    private val memoryRepository: MemoryRepository,
     private val locationService: LocationService,
     private val saveMemoryUseCase: SaveMemoryUseCase,
     private val draftService: DraftService,
@@ -49,6 +52,8 @@ class RecordViewModel @Inject constructor(
     val moodScore = mutableFloatStateOf(50f)
     val attachments = mutableStateListOf<AttachmentEntity>()
     val availablePeople = mutableStateListOf<PersonEntity>()
+    /** 历史记忆中出现过的标签（按最近使用排序），用于添加标签时一键补全。 */
+    val recentTags = mutableStateListOf<String>()
     val tags = mutableStateListOf<String>()
     val isSaving = mutableStateOf(false)
     val isLocationLoading = mutableStateOf(false)
@@ -90,6 +95,7 @@ class RecordViewModel @Inject constructor(
         // 先恢复草稿（含文本/附件/标签/人物id/心情/锚点），人物id 需等人员列表加载后解析。
         restoreDraft()
         loadPeople()
+        loadRecentTags()
         // 仅当草稿未带时空锚点时，才在首次创建 VM 时捕获一次当前时间/位置。
         if (spacetimeAnchor.value == null) {
             captureSpacetimeAnchor()
@@ -147,6 +153,41 @@ class RecordViewModel @Inject constructor(
                     selectedPeople.addAll(resolved)
                     pendingPersonIds = emptyList()
                 }
+            }
+        }
+    }
+
+    private fun loadRecentTags() {
+        viewModelScope.launch {
+            memoryRepository.getAll().collect { memories ->
+                val tags = withContext(Dispatchers.Default) {
+                    memories.asSequence()
+                        .flatMap { MemoryMapper.toDomain(it).tags.asSequence() }
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .take(16)
+                        .toList()
+                }
+                recentTags.clear()
+                recentTags.addAll(tags)
+            }
+        }
+    }
+
+    /** 相机拍照完成后把缓存文件复制到附件目录并加入草稿；无论成功与否都清理缓存临时文件。 */
+    fun addCapturedPhoto(file: File, onError: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            val attachment = withContext(Dispatchers.IO) {
+                val result = AttachmentStore.saveFromFile(file)
+                runCatching { if (file.exists()) file.delete() }
+                result
+            }
+            if (attachment != null) {
+                attachments.add(attachment)
+                persistDraft()
+            } else {
+                onError("照片保存失败，请重试")
             }
         }
     }

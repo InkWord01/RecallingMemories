@@ -37,12 +37,20 @@ fun AddTagBottomSheet(
     existingTags: List<String>,
     onDismiss: () -> Unit,
     onTagAdded: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    recentTags: List<String> = emptyList()
 ) {
     var newTag by remember { mutableStateOf("") }
     val sheetState = rememberModalBottomSheetState()
 
-    val suggestionTags = listOf("感悟", "夜晚", "思念", "微醺", "独处", "释然", "落日", "暴雨")
+    val defaultTags = listOf("感悟", "夜晚", "思念", "微醺", "独处", "释然", "落日", "暴雨")
+    val keyword = newTag.trim()
+    val baseSuggestions = (recentTags + defaultTags).filter { it !in existingTags }.distinct()
+    val suggestionTags = if (keyword.isBlank()) {
+        baseSuggestions.take(16)
+    } else {
+        baseSuggestions.filter { it.contains(keyword, ignoreCase = true) }.take(16)
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -113,35 +121,47 @@ fun AddTagBottomSheet(
             Spacer(modifier = Modifier.height(20.dp))
 
             Text(
-                text = "推荐标签",
+                text = if (recentTags.isNotEmpty()) {
+                    if (keyword.isBlank()) "常用标签" else "匹配的常用标签"
+                } else {
+                    "推荐标签"
+                },
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                suggestionTags.forEach { tag ->
-                    Surface(
-                        onClick = {
-                            if (!existingTags.contains(tag)) {
-                                onTagAdded(tag)
-                                onDismiss()
-                            }
-                        },
-                        shape = RoundedCornerShape(AppRadius.chip),
-                        color = MaterialTheme.colorScheme.surfaceVariant
-                    ) {
-                        Text(
-                            text = tag,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+            if (suggestionTags.isEmpty()) {
+                Text(
+                    text = if (keyword.isBlank()) "标签都选过了，直接输入新标签吧" else "没有匹配的标签，点「添加」创建新标签",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                )
+            } else {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    suggestionTags.forEach { tag ->
+                        Surface(
+                            onClick = {
+                                if (!existingTags.contains(tag)) {
+                                    onTagAdded(tag)
+                                    onDismiss()
+                                }
+                            },
+                            shape = RoundedCornerShape(AppRadius.chip),
+                            color = MaterialTheme.colorScheme.surfaceVariant
+                        ) {
+                            Text(
+                                text = tag,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
