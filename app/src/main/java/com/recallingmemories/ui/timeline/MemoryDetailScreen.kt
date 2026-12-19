@@ -75,6 +75,7 @@ import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.model.Person
 import com.recallingmemories.service.AttachmentStore
+import com.recallingmemories.ui.component.AudioAttachmentItem
 import com.recallingmemories.ui.component.AvatarView
 import com.recallingmemories.ui.component.DateTimeCard
 import com.recallingmemories.ui.component.ThumbnailGrid
@@ -698,12 +699,10 @@ private fun ReadContent(mem: Memory, onImageClick: (File) -> Unit = {}) {
                     Spacer(modifier = Modifier.height(8.dp))
                 }
                 Attachment.Kind.AUDIO -> {
-                    Text(
-                        text = "语音附件",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    AudioAttachmentItem(
+                        attachment = attachment,
+                        modifier = Modifier.padding(bottom = 10.dp)
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
                 }
             }
         }

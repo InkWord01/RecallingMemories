@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Person
@@ -78,6 +79,7 @@ import com.recallingmemories.data.model.PersonEntity
 import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.ui.component.AddTagBottomSheet
 import com.recallingmemories.ui.component.AttachmentOptionCard
+import com.recallingmemories.ui.component.formatAudioDuration
 import com.recallingmemories.ui.component.AvatarView
 import com.recallingmemories.ui.component.DateTimeCard
 import com.recallingmemories.ui.component.EmojiPickerBottomSheet
@@ -116,6 +118,8 @@ fun RecordScreen(
     val tags = viewModel.tags
     val isLocationLoading by viewModel.isLocationLoading
     val isSaving by viewModel.isSaving
+    val isAudioRecording by viewModel.isAudioRecording
+    val audioElapsedMs by viewModel.audioElapsedMs
 
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -126,6 +130,8 @@ fun RecordScreen(
     var showMoreMenu by rememberSaveable { mutableStateOf(false) }
     var showClearConfirm by rememberSaveable { mutableStateOf(false) }
     var pendingAudioAction by rememberSaveable { mutableStateOf(false) }
+    var pendingRecordAction by rememberSaveable { mutableStateOf(false) }
+    var showRecordingDialog by rememberSaveable { mutableStateOf(false) }
     // 语音聆听弹窗：权限授予后打开，识别完成/取消后关闭。
     var showSpeechDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -221,6 +227,32 @@ fun RecordScreen(
             },
             onDenied = { pendingAudioAction = false }
         )
+    }
+
+    if (pendingRecordAction) {
+        PermissionHandler(
+            permissions = listOf(PermissionType.RECORD_AUDIO),
+            onAllGranted = {
+                pendingRecordAction = false
+                if (viewModel.startAudioRecording()) {
+                    showRecordingDialog = true
+                } else {
+                    Toast.makeText(context, "无法开始录音，请检查麦克风是否被其他应用占用", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDenied = { pendingRecordAction = false }
+        )
+    }
+
+    // 达到 5 分钟上限时自动停止并保存，避免录音文件无限增长。
+    LaunchedEffect(showRecordingDialog, audioElapsedMs) {
+        if (showRecordingDialog && audioElapsedMs >= RecordViewModel.MAX_AUDIO_DURATION_MS) {
+            viewModel.stopAudioRecording { message ->
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
+            showRecordingDialog = false
+            Toast.makeText(context, "录音已达 5 分钟上限，已保存为语音附件", Toast.LENGTH_LONG).show()
+        }
     }
 
     val canSave = draftText.isNotBlank() || attachments.isNotEmpty()
@@ -547,24 +579,35 @@ fun RecordScreen(
                         modifier = Modifier.weight(1f)
                     )
                     AttachmentOptionCard(
+                        icon = Icons.Default.GraphicEq,
+                        title = "录音",
+                        hint = "保存语音附件",
+                        iconBackgroundColor = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                        iconTint = MaterialTheme.colorScheme.error,
+                        onClick = { pendingRecordAction = true },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AttachmentOptionCard(
                         icon = Icons.Default.Mic,
                         title = "语音",
-                        hint = "说出感受",
+                        hint = "说出感受转文字",
                         iconBackgroundColor = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
                         iconTint = MaterialTheme.colorScheme.error,
                         onClick = { pendingAudioAction = true },
                         modifier = Modifier.weight(1f)
                     )
+                    AttachmentOptionCard(
+                        icon = Icons.Default.Person,
+                        title = "人物",
+                        hint = if (selectedPeople.isEmpty()) "和谁一起" else "${selectedPeople.size}人同行",
+                        iconBackgroundColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
+                        iconTint = MaterialTheme.colorScheme.primary,
+                        onClick = { showPeoplePicker = true },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
-                AttachmentOptionCard(
-                    icon = Icons.Default.Person,
-                    title = "人物",
-                    hint = if (selectedPeople.isEmpty()) "选择和谁在一起" else "已选择 ${selectedPeople.size} 人，点击可继续添加",
-                    iconBackgroundColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                    iconTint = MaterialTheme.colorScheme.primary,
-                    onClick = { showPeoplePicker = true },
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
 
             // 已选人物（点击可移除）
@@ -775,6 +818,23 @@ fun RecordScreen(
         )
     }
 
+    if (showRecordingDialog) {
+        AudioRecordingDialog(
+            elapsedMs = audioElapsedMs,
+            maxDurationMs = RecordViewModel.MAX_AUDIO_DURATION_MS,
+            onStop = {
+                viewModel.stopAudioRecording { message ->
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
+                showRecordingDialog = false
+            },
+            onCancel = {
+                viewModel.cancelAudioRecording()
+                showRecordingDialog = false
+            }
+        )
+    }
+
     if (showSpeechDialog) {
         // 识别完成或出错（isRecording 变 false）且无文本时自动关闭并释放识别器。
         LaunchedEffect(showSpeechDialog, isRecording, speechTranscript) {
@@ -799,6 +859,55 @@ fun RecordScreen(
             }
         )
     }
+}
+
+@Composable
+private fun AudioRecordingDialog(
+    elapsedMs: Long,
+    maxDurationMs: Long,
+    onStop: () -> Unit,
+    onCancel: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = {},
+        icon = {
+            Icon(
+                imageVector = Icons.Default.Mic,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error
+            )
+        },
+        title = { Text("正在录音") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = formatAudioDuration(elapsedMs),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.error
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "最长录制 ${formatAudioDuration(maxDurationMs)}，完成后会保存为语音附件",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onStop) {
+                Text("完成并保存")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel) {
+                Text("取消")
+            }
+        }
+    )
 }
 
 @Composable

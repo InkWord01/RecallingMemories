@@ -16,6 +16,7 @@ import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.model.SpacetimeAnchor
 import com.recallingmemories.domain.usecase.SaveMemoryUseCase
 import com.recallingmemories.service.AttachmentStore
+import com.recallingmemories.service.AudioRecorder
 import com.recallingmemories.service.DraftService
 import com.recallingmemories.service.LocationService
 import com.recallingmemories.service.SpeechService
@@ -42,7 +43,8 @@ class RecordViewModel @Inject constructor(
     private val locationService: LocationService,
     private val saveMemoryUseCase: SaveMemoryUseCase,
     private val draftService: DraftService,
-    private val speechService: SpeechService
+    private val speechService: SpeechService,
+    private val audioRecorder: AudioRecorder
 ) : ViewModel() {
 
     val draftText = mutableStateOf("")
@@ -57,6 +59,11 @@ class RecordViewModel @Inject constructor(
     val tags = mutableStateListOf<String>()
     val isSaving = mutableStateOf(false)
     val isLocationLoading = mutableStateOf(false)
+
+    /** 音频附件录制状态与已录制时长。 */
+    val isAudioRecording = mutableStateOf(false)
+    val audioElapsedMs = mutableStateOf(0L)
+    private var audioTimerJob: Job? = null
 
     // 语音聆听状态来自 SpeechService（StateFlow），UI 用 collectAsState 读取。
     val isRecording: StateFlow<Boolean> get() = speechService.isRecording
@@ -82,6 +89,7 @@ class RecordViewModel @Inject constructor(
     companion object {
         /** 记录文本上限（与 RecordScreen 计数器 500 一致）。 */
         const val MAX_TEXT_LENGTH = 500
+        const val MAX_AUDIO_DURATION_MS = 5 * 60 * 1000L
         private const val DRAFT_DEBOUNCE_MS = 300L
 
         /** 按 Unicode 码点截断，避免把 emoji 的代理对从中间截断导致乱码或光标异常。 */
@@ -272,6 +280,58 @@ class RecordViewModel @Inject constructor(
      */
     fun startListening(): Boolean = speechService.start()
 
+    /** 开始录制语音附件；返回 false 表示麦克风被占用或初始化失败。 */
+    fun startAudioRecording(): Boolean {
+        if (isAudioRecording.value) return true
+        val started = audioRecorder.start()
+        if (!started) return false
+        isAudioRecording.value = true
+        audioElapsedMs.value = 0L
+        audioTimerJob?.cancel()
+        audioTimerJob = viewModelScope.launch {
+            while (isAudioRecording.value) {
+                audioElapsedMs.value = audioRecorder.elapsedMs
+                delay(200)
+            }
+        }
+        return true
+    }
+
+    /** 停止录音并保存为附件；时间过短或编码失败时通过 onError 提示。 */
+    fun stopAudioRecording(onError: (String) -> Unit = {}) {
+        if (!isAudioRecording.value) return
+        audioTimerJob?.cancel()
+        audioTimerJob = null
+        isAudioRecording.value = false
+        val recorded = audioRecorder.stop()
+        audioElapsedMs.value = 0L
+        if (recorded == null) {
+            onError("录音时间太短或录制失败，请重试")
+            return
+        }
+        attachments.add(
+            AttachmentEntity(
+                id = UUID.randomUUID().toString(),
+                kindRaw = "audio",
+                path = recorded.filename,
+                duration = recorded.durationMs / 1000.0,
+                createdAt = System.currentTimeMillis()
+            )
+        )
+        persistDraft()
+    }
+
+    /** 取消录音并删除临时音频文件。 */
+    fun cancelAudioRecording() {
+        audioTimerJob?.cancel()
+        audioTimerJob = null
+        if (isAudioRecording.value || audioRecorder.isRecording) {
+            audioRecorder.cancel()
+        }
+        isAudioRecording.value = false
+        audioElapsedMs.value = 0L
+    }
+
     /** 停止聆听并释放识别器。 */
     fun stopListening() {
         speechService.stop()
@@ -286,8 +346,11 @@ class RecordViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
-        // 避免 SpeechRecognizer 泄漏：VM 销毁时停止聆听。
+        // 避免 SpeechRecognizer/MediaRecorder 泄漏：VM 销毁时停止语音识别与录音。
         speechService.stop()
+        audioTimerJob?.cancel()
+        if (audioRecorder.isRecording) audioRecorder.cancel()
+        isAudioRecording.value = false
         // 页面销毁时兜底刷新尚未落盘的草稿，避免防抖窗口内丢失输入。
         draftSaveJob?.cancel()
         runCatching {
