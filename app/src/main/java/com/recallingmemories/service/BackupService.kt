@@ -76,7 +76,7 @@ class BackupService @Inject constructor(
      * 导出完整备份（一致数据库快照 + 附件）为 zip，返回文件路径；失败返回 null。
      * @param password 为空时导出普通 zip；非空时导出 AES-256-GCM 加密备份（文件名带「_加密」）。
      */
-    suspend fun exportBackup(password: String? = null): String? = withContext(Dispatchers.IO) {
+    suspend fun exportBackup(password: String? = null, includeAttachments: Boolean = true): String? = withContext(Dispatchers.IO) {
         var zipFile: File? = null
         var plainZipFile: File? = null
         try {
@@ -101,10 +101,14 @@ class BackupService @Inject constructor(
             val snapshotDb = File(snapshotDir, DB_NAME)
             try {
                 snapshotDatabase(snapshotDb)
-                val attachments = AttachmentStore.getRootDir().listFiles()
-                    ?.filter { it.isFile }
-                    ?.sortedBy { it.name }
-                    ?: emptyList()
+                val attachments = if (includeAttachments) {
+                    AttachmentStore.getRootDir().listFiles()
+                        ?.filter { it.isFile }
+                        ?.sortedBy { it.name }
+                        ?: emptyList()
+                } else {
+                    emptyList()
+                }
                 val memoryCount = countMemories(snapshotDb)
 
                 ZipOutputStream(zipTarget.outputStream().buffered()).use { zos ->
@@ -164,6 +168,12 @@ class BackupService @Inject constructor(
             null
         }
     }
+
+    suspend fun inspectBackupFile(file: java.io.File, password: String? = null): BackupInspection =
+        inspectBackup(Uri.fromFile(file), password)
+
+    suspend fun restoreBackupFromFile(file: java.io.File, password: String? = null): Boolean =
+        restoreBackup(Uri.fromFile(file), password)
 
     /**
      * 读取备份文件并解析 manifest，用于恢复前预览。

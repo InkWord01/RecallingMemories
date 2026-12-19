@@ -1,8 +1,14 @@
 # 拾忆 (RecallingMemories) - 版本规划与优化文档
 
-## 当前版本：v0.1.47 (Build 48)
+## 当前版本：v0.1.48 (Build 49)
 
 ### 近期更新
+- [x] 云同步上线 WebDAV 手动同步：支持坚果云 / Nextcloud / 自建 WebDAV，填写目录地址、账号与应用密码后可测试连接、上传端到端加密备份、下载校验并预览后恢复
+- [x] 端到端加密：上传前复用 `BackupService` + `BackupCrypto` 用同步口令在本机完成 AES-256-GCM + PBKDF2 加密，WebDAV 服务器只保存密文；同步口令不落盘、不上传，下载恢复前先完整解密校验并展示备份摘要
+- [x] WebDAV 应用密码使用 Android Keystore AES-GCM 加密后保存在本机，配置支持留空沿用已保存密码、清除配置；撤销云同步授权会同时清除地址、账号与加密密码
+- [x] 关闭云同步后所有测试连接/上传/下载入口统一被 `CloudSyncManager` 拦截，不发起任何网络请求；“包含媒体文件”关闭时云端备份仅含数据库与文字，不打包照片/视频/语音
+- [x] 新增 `WebDavClient`（OPTIONS 测试连接、PUT 上传、GET 下载、Basic Auth、超时与 401/403/404/409/507 等中文错误提示），补全 Onboarding、隐私协议与云同步页说明
+- [x] 新增 `CloudSyncPolicyTest` 5 项与 `WebDavClientTest` 5 项（本地 Socket 模拟 WebDAV 校验 OPTIONS/PUT/GET/鉴权与错误映射），总单元测试数提升至 122 项
 - [x] 照片导入时自动生成最长边 512px 的 JPEG 缩略图（处理 EXIF 方向、去采样解码、原子写入 `files/thumbnails`），原图保持不变；记录草稿、详情编辑与相机拍照均已接入
 - [x] 删除附件时同步清理对应缩略图；历史记忆缺少缩略图时由新的 `PhotoThumbnail` 组件在 IO 线程按需补生成并缓存，避免列表首次解码原始大图
 - [x] 时光列表卡片、片段详情面板、附件网格与搜索缩略图统一使用 `PhotoThumbnail`，优先加载缩略图；搜索页仍兼容 `content://` 历史路径

@@ -3,8 +3,12 @@ package com.recallingmemories.ui.settings
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.recallingmemories.domain.model.CloudDownloadOutcome
+import com.recallingmemories.domain.model.CloudSyncResult
+import com.recallingmemories.domain.usecase.CloudSyncPolicy
 import com.recallingmemories.service.BackupInspection
 import com.recallingmemories.service.BackupService
+import com.recallingmemories.service.CloudSyncManager
 import com.recallingmemories.service.CloudSyncService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,7 +20,8 @@ import javax.inject.Inject
 @HiltViewModel
 class CloudSyncSettingsViewModel @Inject constructor(
     val cloudSyncService: CloudSyncService,
-    private val backupService: BackupService
+    private val backupService: BackupService,
+    private val cloudSyncManager: CloudSyncManager
 ) : ViewModel() {
 
     private val _backupBusy = MutableStateFlow(false)
@@ -56,6 +61,65 @@ class CloudSyncSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             _backupBusy.value = true
             val ok = backupService.restoreBackup(uri, password)
+            _backupBusy.value = false
+            onResult(ok)
+        }
+    }
+
+    /** 保存 WebDAV 配置；password 留空时沿用本机已加密保存的密码。成功返回 null，否则返回错误文案。 */
+    fun saveWebDavConfig(url: String, username: String, password: String, onResult: (String?) -> Unit) {
+        val effectivePassword = password.ifBlank {
+            cloudSyncService.loadWebDavConfig()?.takeIf {
+                it.serverUrl == url.trim() && it.username == username.trim()
+            }?.password.orEmpty()
+        }
+        CloudSyncPolicy.validateCredentials(url, username, effectivePassword)?.let {
+            onResult(it)
+            return
+        }
+        if (cloudSyncService.saveWebDavConfig(url, username, effectivePassword)) {
+            onResult(null)
+        } else {
+            onResult("凭据加密保存失败，请重试")
+        }
+    }
+
+    fun clearWebDavConfig() {
+        cloudSyncService.clearWebDavConfig()
+        cloudSyncManager.clearCache()
+    }
+
+    fun testWebDavConnection(url: String, username: String, password: String, onResult: (CloudSyncResult) -> Unit) {
+        viewModelScope.launch {
+            _backupBusy.value = true
+            val result = cloudSyncManager.testConnection(url, username, password)
+            _backupBusy.value = false
+            onResult(result)
+        }
+    }
+
+    fun uploadCloudBackup(passphrase: String, onResult: (CloudSyncResult) -> Unit) {
+        viewModelScope.launch {
+            _backupBusy.value = true
+            val result = cloudSyncManager.uploadBackup(passphrase)
+            _backupBusy.value = false
+            onResult(result)
+        }
+    }
+
+    fun downloadCloudBackup(passphrase: String, onResult: (CloudDownloadOutcome) -> Unit) {
+        viewModelScope.launch {
+            _backupBusy.value = true
+            val result = cloudSyncManager.downloadBackupForRestore(passphrase)
+            _backupBusy.value = false
+            onResult(result)
+        }
+    }
+
+    fun restoreCloudBackup(passphrase: String, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            _backupBusy.value = true
+            val ok = cloudSyncManager.restoreDownloadedBackup(passphrase)
             _backupBusy.value = false
             onResult(ok)
         }

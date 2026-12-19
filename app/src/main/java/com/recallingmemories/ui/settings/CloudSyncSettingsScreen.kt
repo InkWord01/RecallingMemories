@@ -50,6 +50,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.recallingmemories.domain.model.BackupPreviewData
+import com.recallingmemories.domain.model.CloudDownloadOutcome
+import com.recallingmemories.domain.model.CloudSyncResult
 import com.recallingmemories.service.BackupInspection
 import com.recallingmemories.service.BackupPreview
 import java.text.SimpleDateFormat
@@ -86,6 +89,23 @@ fun CloudSyncSettingsScreen(
     var showPasswordDialog by remember { mutableStateOf(false) }
     var passwordInput by remember { mutableStateOf("") }
     var passwordError by remember { mutableStateOf<String?>(null) }
+
+    // WebDAV 云同步配置与手动同步状态
+    var webDavUrl by remember { mutableStateOf(cloudSyncService.serverUrl) }
+    var webDavUser by remember { mutableStateOf(cloudSyncService.username) }
+    var hasStoredPassword by remember { mutableStateOf(cloudSyncService.hasStoredPassword) }
+    var showWebDavDialog by remember { mutableStateOf(false) }
+    var configUrl by remember { mutableStateOf("") }
+    var configUser by remember { mutableStateOf("") }
+    var configPassword by remember { mutableStateOf("") }
+    var configError by remember { mutableStateOf<String?>(null) }
+    // 同步口令弹窗：true=上传，false=下载并恢复
+    var syncDialogAction by remember { mutableStateOf<Boolean?>(null) }
+    var syncPassphrase by remember { mutableStateOf("") }
+    var syncPassphraseError by remember { mutableStateOf<String?>(null) }
+    var cloudPreview by remember { mutableStateOf<BackupPreviewData?>(null) }
+    var cloudRestorePassphrase by remember { mutableStateOf("") }
+    var cloudRestoreChecked by remember { mutableStateOf(false) }
 
     fun resetRestoreState() {
         pendingRestoreUri = null
@@ -248,8 +268,8 @@ fun CloudSyncSettingsScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // 云同步（尚未上线）：仅保留偏好设置，明确告知不会上传数据。
-            SectionHeader(title = "云同步（开发中）")
+            // WebDAV 云同步（手动端到端加密同步）
+            SectionHeader(title = "WebDAV 云同步")
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -263,7 +283,7 @@ fun CloudSyncSettingsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "云同步功能尚未上线，当前仅在本机保存偏好设置，不会实际上传任何记忆或附件。换机或备份请优先使用上方本地备份。",
+                    text = "手动同步到你自己的 WebDAV（坚果云 / Nextcloud / 自建均可）：上传前在本机用同步口令做 AES-256-GCM 加密，服务器只保存密文，口令不上传也不保存。关闭开关后不会发起任何网络请求。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -272,7 +292,7 @@ fun CloudSyncSettingsScreen(
             Spacer(modifier = Modifier.height(8.dp))
             SettingToggleItem(
                 title = "启用云同步",
-                subtitle = "保存同步偏好（功能未上线，不会上传数据）",
+                subtitle = if (syncEnabled) "已开启：仅在你点击按钮时访问 WebDAV" else "已关闭：不发起任何网络请求",
                 checked = syncEnabled,
                 onCheckedChange = {
                     syncEnabled = it
@@ -284,11 +304,77 @@ fun CloudSyncSettingsScreen(
             )
             SettingToggleItem(
                 title = "包含媒体文件",
-                subtitle = "保存同步选项偏好（当前不会上传媒体）",
+                subtitle = "关闭时仅同步文字与数据库，不打包照片、视频与语音",
                 checked = includeMedia,
                 onCheckedChange = {
                     includeMedia = it
                     cloudSyncService.setIncludeMedia(it)
+                }
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { 
+                        configUrl = cloudSyncService.serverUrl
+                        configUser = cloudSyncService.username
+                        configPassword = ""
+                        configError = null
+                        showWebDavDialog = true
+                    }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "WebDAV 配置", style = MaterialTheme.typography.bodyLarge)
+                    Spacer(modifier = Modifier.height(2.dp))
+                    val configured = webDavUrl.isNotBlank() && webDavUser.isNotBlank() && hasStoredPassword
+                    Text(
+                        text = if (configured) "$webDavUrl · $webDavUser" else "未配置服务器地址与账号",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            CloudActionRow(
+                title = "测试连接",
+                subtitle = "检查 WebDAV 地址、账号与应用密码是否可用",
+                enabled = syncEnabled && webDavUrl.isNotBlank() && webDavUser.isNotBlank() && hasStoredPassword,
+                busy = backupBusy,
+                onClick = {
+                    viewModel.testWebDavConnection(cloudSyncService.serverUrl, cloudSyncService.username, "") { result ->
+                        toastMsg = when (result) {
+                            is CloudSyncResult.Success -> result.message
+                            is CloudSyncResult.Error -> result.message
+                        }
+                    }
+                }
+            )
+            CloudActionRow(
+                title = "上传加密备份",
+                subtitle = "导出一份加密备份并覆盖远端 ${com.recallingmemories.domain.model.WebDavConfig.DEFAULT_REMOTE_FILE}",
+                enabled = syncEnabled && webDavUrl.isNotBlank() && webDavUser.isNotBlank() && hasStoredPassword,
+                busy = backupBusy,
+                onClick = {
+                    syncPassphrase = ""
+                    syncPassphraseError = null
+                    syncDialogAction = true
+                }
+            )
+            CloudActionRow(
+                title = "从云端下载并恢复",
+                subtitle = "下载远端备份，校验并预览后确认覆盖本机数据",
+                enabled = syncEnabled && webDavUrl.isNotBlank() && webDavUser.isNotBlank() && hasStoredPassword,
+                busy = backupBusy,
+                onClick = {
+                    syncPassphrase = ""
+                    syncPassphraseError = null
+                    syncDialogAction = false
                 }
             )
 
@@ -297,7 +383,7 @@ fun CloudSyncSettingsScreen(
             // 隐私说明 Section
             SectionHeader(title = "隐私说明")
             Text(
-                text = "您的记忆与附件默认只保存在本机，应用不会主动上传。安装包已关闭 Android 系统自动云备份；如需迁移或防止误删，请定期使用上方「备份全部数据」。加密备份使用 AES-256-GCM，口令仅用于本次加密，不会保存。",
+                text = "您的记忆与附件默认只保存在本机，应用不会主动上传。只有你开启「启用云同步」并点击上传/下载时才会访问你配置的 WebDAV；关闭开关后不会发起任何网络请求。WebDAV 应用密码使用 Android Keystore 加密保存在本机，同步口令仅用于本次端到端加密、不落盘。安装包已关闭 Android 系统自动云备份。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
@@ -628,13 +714,18 @@ fun CloudSyncSettingsScreen(
             onDismissRequest = { showRevokeDialog = false },
             title = { Text("撤销授权") },
             text = {
-                Text("撤销授权将关闭云同步开关并清除本机的同步授权记录，不会影响您的本地记忆。")
+                Text("撤销授权将关闭云同步开关，并清除本机保存的 WebDAV 地址、账号与加密应用密码，不会影响您的本地记忆。")
             },
             confirmButton = {
                 TextButton(
                     onClick = {
                         cloudSyncService.revokeAgreement()
+                        viewModel.clearWebDavConfig()
                         syncEnabled = false
+                        webDavUrl = ""
+                        webDavUser = ""
+                        hasStoredPassword = false
+                        cloudPreview = null
                         showRevokeDialog = false
                     }
                 ) {
@@ -649,11 +740,429 @@ fun CloudSyncSettingsScreen(
         )
     }
 
+    if (showWebDavDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!backupBusy) showWebDavDialog = false },
+            title = { Text("WebDAV 配置") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = "填写你自己的 WebDAV 目录地址（例如坚果云 https://dav.jianguoyun.com/dav/拾忆/，需先在网盘中创建该目录）。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = configUrl,
+                        onValueChange = {
+                            configUrl = it
+                            configError = null
+                        },
+                        label = { Text("WebDAV 目录地址") },
+                        placeholder = { Text("https://dav.example.com/dav/拾忆/") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !backupBusy,
+                        isError = configError != null
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = configUser,
+                        onValueChange = {
+                            configUser = it
+                            configError = null
+                        },
+                        label = { Text("WebDAV 账号") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !backupBusy
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = configPassword,
+                        onValueChange = {
+                            configPassword = it
+                            configError = null
+                        },
+                        label = { Text(if (hasStoredPassword) "应用密码（留空保留已保存密码）" else "应用密码") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !backupBusy
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "应用密码通过 Android Keystore 加密后保存在本机，不会明文落盘；建议使用坚果云等服务的应用密码而非登录密码。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    configError?.let { error ->
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    if (backupBusy) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.height(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "正在处理…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Row {
+                    TextButton(
+                        enabled = !backupBusy && syncEnabled,
+                        onClick = {
+                            viewModel.testWebDavConnection(configUrl, configUser, configPassword) { result ->
+                                when (result) {
+                                    is CloudSyncResult.Success -> {
+                                        configError = null
+                                        toastMsg = result.message
+                                    }
+                                    is CloudSyncResult.Error -> configError = result.message
+                                }
+                            }
+                        }
+                    ) {
+                        Text("测试连接")
+                    }
+                    TextButton(
+                        enabled = !backupBusy,
+                        onClick = {
+                            viewModel.saveWebDavConfig(configUrl, configUser, configPassword) { error ->
+                                if (error == null) {
+                                    webDavUrl = configUrl.trim()
+                                    webDavUser = configUser.trim()
+                                    hasStoredPassword = cloudSyncService.hasStoredPassword
+                                    showWebDavDialog = false
+                                    toastMsg = "已保存 WebDAV 配置"
+                                } else {
+                                    configError = error
+                                }
+                            }
+                        }
+                    ) {
+                        Text("保存")
+                    }
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (webDavUrl.isNotBlank() || webDavUser.isNotBlank() || hasStoredPassword) {
+                        TextButton(
+                            enabled = !backupBusy,
+                            onClick = {
+                                viewModel.clearWebDavConfig()
+                                webDavUrl = ""
+                                webDavUser = ""
+                                hasStoredPassword = false
+                                configUrl = ""
+                                configUser = ""
+                                configPassword = ""
+                                configError = null
+                                showWebDavDialog = false
+                                toastMsg = "已清除 WebDAV 配置"
+                            }
+                        ) {
+                            Text("清除", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    TextButton(
+                        enabled = !backupBusy,
+                        onClick = { showWebDavDialog = false }
+                    ) {
+                        Text("取消")
+                    }
+                }
+            }
+        )
+    }
+
+    val pendingSyncAction = syncDialogAction
+    if (pendingSyncAction != null) {
+        val isUpload = pendingSyncAction
+        AlertDialog(
+            onDismissRequest = { if (!backupBusy) syncDialogAction = null },
+            title = { Text(if (isUpload) "上传加密备份" else "从云端下载并恢复") },
+            text = {
+                Column {
+                    Text(
+                        text = if (isUpload) {
+                            "请输入同步加密口令。备份会在本机用该口令加密（AES-256-GCM）后再上传，服务器只能看到密文；口令不会上传或保存在本机，忘记后无法解密云端备份。"
+                        } else {
+                            "请输入上传时设置的同步加密口令。应用会先下载远端备份到本机临时目录并校验解密，随后预览内容再确认是否恢复本机数据。"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = syncPassphrase,
+                        onValueChange = {
+                            syncPassphrase = it
+                            syncPassphraseError = null
+                        },
+                        label = { Text("同步加密口令（至少 6 位）") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !backupBusy,
+                        isError = syncPassphraseError != null
+                    )
+                    syncPassphraseError?.let { error ->
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    if (backupBusy) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.height(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (isUpload) "正在导出并上传…" else "正在下载并校验…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !backupBusy,
+                    onClick = {
+                        val pass = syncPassphrase
+                        if (isUpload) {
+                            viewModel.uploadCloudBackup(pass) { result ->
+                                when (result) {
+                                    is CloudSyncResult.Success -> {
+                                        syncDialogAction = null
+                                        syncPassphrase = ""
+                                        toastMsg = result.message
+                                    }
+                                    is CloudSyncResult.Error -> syncPassphraseError = result.message
+                                }
+                            }
+                        } else {
+                            viewModel.downloadCloudBackup(pass) { outcome ->
+                                when (outcome) {
+                                    is CloudDownloadOutcome.Ready -> {
+                                        syncDialogAction = null
+                                        cloudRestorePassphrase = pass
+                                        cloudRestoreChecked = false
+                                        cloudPreview = outcome.preview
+                                        syncPassphrase = ""
+                                    }
+                                    is CloudDownloadOutcome.Error -> syncPassphraseError = outcome.message
+                                }
+                            }
+                        }
+                    }
+                ) {
+                    Text(if (backupBusy) "处理中…" else if (isUpload) "上传" else "下载并校验")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !backupBusy,
+                    onClick = {
+                        syncDialogAction = null
+                        syncPassphrase = ""
+                        syncPassphraseError = null
+                    }
+                ) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+
+    // 云端备份恢复前预览确认：与本地恢复一样先预览，勾选确认后才覆盖本地数据
+    cloudPreview?.let { preview ->
+        AlertDialog(
+            onDismissRequest = {
+                if (!backupBusy) {
+                    cloudPreview = null
+                    cloudRestoreChecked = false
+                    cloudRestorePassphrase = ""
+                }
+            },
+            title = { Text("从云端恢复备份") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    PreviewRow("备份来源", "WebDAV · ${webDavUrl}")
+                    PreviewRow("备份类型", if (preview.encrypted) "加密备份（AES-256-GCM）" else "普通备份")
+                    PreviewRow("导出时间", formatBackupTime(preview.createdAt))
+                    PreviewRow(
+                        "应用版本",
+                        buildString {
+                            append(preview.appVersionName.ifBlank { "未知" })
+                            if (preview.appVersionCode > 0) append("（${preview.appVersionCode}）")
+                        }
+                    )
+                    PreviewRow(
+                        "记忆数量",
+                        preview.memoryCount?.let { "$it 条" } ?: "旧版备份未记录"
+                    )
+                    PreviewRow(
+                        "附件",
+                        "${preview.attachmentCount} 个 · ${formatBackupBytes(preview.attachmentTotalBytes)}"
+                    )
+                    PreviewRow("数据库大小", formatBackupBytes(preview.dbSizeBytes))
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "恢复将覆盖当前所有记忆与附件。备份验证通过后应用会退出，请重新打开应用以完成数据替换。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !backupBusy) { cloudRestoreChecked = !cloudRestoreChecked }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = cloudRestoreChecked,
+                            onCheckedChange = { cloudRestoreChecked = it },
+                            enabled = !backupBusy
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "我已知晓将覆盖当前数据",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    if (backupBusy) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.height(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "正在校验并准备恢复…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                val enabled = cloudRestoreChecked && !backupBusy
+                TextButton(
+                    enabled = enabled,
+                    onClick = {
+                        viewModel.restoreCloudBackup(cloudRestorePassphrase) { ok ->
+                            if (ok) {
+                                android.os.Process.killProcess(android.os.Process.myPid())
+                            } else {
+                                toastMsg = "恢复失败，云端备份可能已损坏"
+                                cloudPreview = null
+                                cloudRestoreChecked = false
+                                cloudRestorePassphrase = ""
+                            }
+                        }
+                    }
+                ) {
+                    Text(
+                        text = "恢复并退出",
+                        color = if (enabled) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !backupBusy,
+                    onClick = {
+                        cloudPreview = null
+                        cloudRestoreChecked = false
+                        cloudRestorePassphrase = ""
+                    }
+                ) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+
     toastMsg?.let { msg ->
         LaunchedEffect(msg) {
             android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
             toastMsg = null
         }
+    }
+}
+
+@Composable
+private fun CloudActionRow(
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    busy: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled && !busy) { onClick() }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = if (enabled) subtitle else "请先开启云同步并完成 WebDAV 配置",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f)
+        )
     }
 }
 
