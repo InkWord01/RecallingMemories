@@ -15,7 +15,10 @@ import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.model.Person
 import com.recallingmemories.domain.usecase.MemoryEditPolicy
 import com.recallingmemories.domain.usecase.SaveMemoryUseCase
+import com.recallingmemories.domain.usecase.VideoAttachmentPolicy
+import com.recallingmemories.domain.usecase.VideoValidationError
 import com.recallingmemories.service.AttachmentStore
+import com.recallingmemories.service.VideoSupport
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -69,7 +72,7 @@ class MemoryDetailViewModel @Inject constructor(
         }
     }
 
-    /** 选择新照片：IO 线程复制落盘，全部完成后统一刷新；失败数量反馈给用户。 */
+    /** 选择新照片/视频：IO 线程复制落盘并校验视频 60 秒/100MB 限制，完成后统一刷新。 */
     fun addPendingAttachments(
         uris: List<Uri>,
         context: Context,
@@ -79,15 +82,57 @@ class MemoryDetailViewModel @Inject constructor(
         viewModelScope.launch {
             val added = mutableListOf<AttachmentEntity>()
             var failedCount = 0
+            var tooLongCount = 0
+            var tooLargeCount = 0
             withContext(Dispatchers.IO) {
                 uris.forEach { uri ->
-                    val attachment = runCatching { AttachmentStore.saveFromUri(context, uri) }.getOrNull()
-                    if (attachment != null) added.add(attachment) else failedCount++
+                    val isVideo = context.contentResolver.getType(uri)
+                        ?.startsWith("video/") == true
+                    val maxBytes = if (isVideo) {
+                        VideoAttachmentPolicy.MAX_SIZE_BYTES
+                    } else {
+                        AttachmentStore.MAX_ATTACHMENT_BYTES
+                    }
+                    val attachment = runCatching {
+                        AttachmentStore.saveFromUri(context, uri, maxBytes = maxBytes)
+                    }.getOrNull()
+                    if (attachment == null) {
+                        failedCount++
+                        return@forEach
+                    }
+                    if (attachment.kindRaw == "video") {
+                        val file = AttachmentStore.resolveFile(attachment.path)
+                        val durationMs = VideoSupport.readDurationMs(file)
+                        when (VideoAttachmentPolicy.validate(durationMs, file.length())) {
+                            null -> added.add(
+                                attachment.copy(duration = durationMs.takeIf { it > 0 }?.div(1000.0))
+                            )
+                            VideoValidationError.TOO_LONG -> {
+                                AttachmentStore.deleteFile(attachment.path)
+                                tooLongCount++
+                            }
+                            VideoValidationError.TOO_LARGE -> {
+                                AttachmentStore.deleteFile(attachment.path)
+                                tooLargeCount++
+                            }
+                            VideoValidationError.EMPTY -> {
+                                AttachmentStore.deleteFile(attachment.path)
+                                failedCount++
+                            }
+                        }
+                    } else {
+                        added.add(attachment)
+                    }
                 }
             }
             pendingAttachments.addAll(added)
-            if (failedCount > 0) {
-                onError("有 $failedCount 张照片添加失败，请检查文件是否可读取或体积是否过大")
+            val problems = buildList {
+                if (tooLongCount > 0) add("$tooLongCount 段视频超过 60 秒未添加")
+                if (tooLargeCount > 0) add("$tooLargeCount 段视频超过 100MB 未添加")
+                if (failedCount > 0) add("$failedCount 个附件添加失败，请检查文件是否可读取或体积是否过大")
+            }
+            if (problems.isNotEmpty()) {
+                onError(problems.joinToString("，"))
             }
         }
     }

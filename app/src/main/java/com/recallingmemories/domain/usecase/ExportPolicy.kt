@@ -40,6 +40,9 @@ object ExportPolicy {
     fun audioAttachments(memory: Memory): List<Attachment> =
         memory.attachments.filter { it.kind == Attachment.Kind.AUDIO }
 
+    fun videoAttachments(memory: Memory): List<Attachment> =
+        memory.attachments.filter { it.kind == Attachment.Kind.VIDEO }
+
     /**
      * 把附件路径归一化为相对于应用 files 目录的路径（如 `Attachments/a.jpg`），
      * 避免把设备绝对路径写入 JSON；历史相对文件名自动补全 `Attachments/` 前缀。

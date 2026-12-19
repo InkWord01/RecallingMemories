@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -78,10 +79,12 @@ import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.model.Person
 import com.recallingmemories.service.AttachmentStore
+import com.recallingmemories.service.VideoSupport
 import com.recallingmemories.ui.component.AudioAttachmentItem
 import com.recallingmemories.ui.component.AvatarView
 import com.recallingmemories.ui.component.DateTimeCard
 import com.recallingmemories.ui.component.ThumbnailGrid
+import com.recallingmemories.ui.component.VideoThumbnail
 import com.recallingmemories.ui.location.MapPickerDialog
 import com.recallingmemories.ui.location.formatCoordinates
 import com.recallingmemories.ui.theme.AppRadius
@@ -145,6 +148,16 @@ fun MemoryDetailScreen(
     var editRemovedAttachmentIds by remember { mutableStateOf(setOf<String>()) }
 
     val editPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.addPendingAttachments(uris, context) { message ->
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val editVideoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
     ) { uris ->
         if (uris.isNotEmpty()) {
@@ -355,6 +368,7 @@ fun MemoryDetailScreen(
                             it.id.toString() !in editRemovedAttachmentIds
                         } + viewModel.pendingAttachments.map { MemoryMapper.toDomain(it) },
                         onAddClick = { editPhotoPicker.launch("image/*") },
+                        onAddVideoClick = { editVideoPicker.launch("video/*") },
                         onRemoveClick = { attachment ->
                             val id = attachment.id.toString()
                             val pending = viewModel.pendingAttachments.firstOrNull { it.id == id }
@@ -368,7 +382,15 @@ fun MemoryDetailScreen(
 
                     Spacer(modifier = Modifier.height(32.dp))
                 } else {
-                    ReadContent(mem, onImageClick = { fullscreenImage = it })
+                    ReadContent(
+                        mem,
+                        onImageClick = { fullscreenImage = it },
+                        onVideoClick = { file ->
+                            if (!VideoSupport.openWithSystemPlayer(context, file)) {
+                                Toast.makeText(context, "无法打开视频，文件可能已被移除", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    )
                 }
             }
         }
@@ -645,6 +667,7 @@ private fun EditPeopleSection(
 private fun EditAttachmentsSection(
     attachments: List<Attachment>,
     onAddClick: () -> Unit,
+    onAddVideoClick: () -> Unit,
     onRemoveClick: (Attachment) -> Unit
 ) {
     Row(
@@ -672,26 +695,50 @@ private fun EditAttachmentsSection(
         )
         Spacer(modifier = Modifier.height(10.dp))
     }
-    OutlinedButton(
-        onClick = onAddClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(48.dp),
-        shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(
-            imageVector = Icons.Default.AddPhotoAlternate,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text("添加照片")
+        OutlinedButton(
+            onClick = onAddClick,
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.AddPhotoAlternate,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("添加照片")
+        }
+        OutlinedButton(
+            onClick = onAddVideoClick,
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.VideoLibrary,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("添加视频")
+        }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReadContent(mem: Memory, onImageClick: (File) -> Unit = {}) {
+private fun ReadContent(
+    mem: Memory,
+    onImageClick: (File) -> Unit = {},
+    onVideoClick: (File) -> Unit = {}
+) {
     // Mood + date header
     mem.moodTag?.let {
         Text(
@@ -792,12 +839,41 @@ private fun ReadContent(mem: Memory, onImageClick: (File) -> Unit = {}) {
                     }
                 }
                 Attachment.Kind.VIDEO -> {
-                    Text(
-                        text = "视频附件",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    val videoFile = remember(attachment.path) { AttachmentStore.resolveFile(attachment.path) }
+                    if (videoFile.exists() && videoFile.length() > 0L) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(210.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onVideoClick(videoFile) }
+                        ) {
+                            VideoThumbnail(
+                                attachment = attachment,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Text(
+                            text = "点击视频用系统播放器打开",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "视频文件不存在或已被清理",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
                 }
                 Attachment.Kind.AUDIO -> {
                     AudioAttachmentItem(

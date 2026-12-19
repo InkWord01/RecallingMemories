@@ -644,6 +644,7 @@ class PdfExporter @Inject constructor(
         }.toSet().size
         val photoCount = memories.sumOf { ExportPolicy.visualAttachments(it).size }
         val audioCount = memories.sumOf { ExportPolicy.audioAttachments(it).size }
+        val videoCount = memories.sumOf { ExportPolicy.videoAttachments(it).size }
         val valuePaint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
             textSize = 25f
             color = Color.parseColor("#3B2F4A")
@@ -659,7 +660,8 @@ class PdfExporter @Inject constructor(
         val stats = listOf(
             memories.size to "条记忆",
             photoCount to "张照片",
-            audioCount to "段语音"
+            audioCount to "段语音",
+            videoCount to "段视频"
         )
         val columnWidth = CONTENT_WIDTH / stats.size
         stats.forEachIndexed { index, (value, label) ->

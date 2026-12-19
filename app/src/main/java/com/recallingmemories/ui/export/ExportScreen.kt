@@ -162,7 +162,7 @@ fun ExportScreen(
                 verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 ContentOptionChip(
-                    label = "照片",
+                    label = "照片/视频",
                     checked = contentOptions.includePhotos,
                     onToggle = {
                         viewModel.setContentOptions(
@@ -203,6 +203,12 @@ fun ExportScreen(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp)
+            )
+            Text(
+                text = "视频随「照片/视频」包含：本地备份会打包视频原文件，JSON/Markdown 记录视频信息与时长；视频体积可能较大，请预留足够存储空间。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp)
             )
 
             Spacer(modifier = Modifier.height(14.dp))

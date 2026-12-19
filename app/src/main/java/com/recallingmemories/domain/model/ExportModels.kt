@@ -9,7 +9,7 @@ data class ExportContentOptions(
 ) {
     val enabledSummary: String
         get() = buildList {
-            if (includePhotos) add("照片")
+            if (includePhotos) add("照片/视频")
             if (includeAudio) add("语音")
             if (includeLocation) add("地点")
             if (includePeople) add("人物")

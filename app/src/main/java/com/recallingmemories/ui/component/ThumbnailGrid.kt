@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -92,11 +91,9 @@ private fun ThumbnailItem(
                 }
             }
             Attachment.Kind.VIDEO -> {
-                Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = "视频",
-                    tint = Color.White,
-                    modifier = Modifier.size(32.dp)
+                VideoThumbnail(
+                    attachment = attachment,
+                    modifier = Modifier.matchParentSize()
                 )
             }
             Attachment.Kind.AUDIO -> {

@@ -1,8 +1,12 @@
 package com.recallingmemories.ui.record
 
+import android.app.Activity
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,6 +40,8 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -84,7 +90,9 @@ import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.DailyPromptProvider
 import com.recallingmemories.domain.model.RecordTemplate
 import com.recallingmemories.domain.usecase.TagOperations
+import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.service.PrivacyConsentManager
+import com.recallingmemories.service.VideoSupport
 import com.recallingmemories.ui.component.AddTagBottomSheet
 import com.recallingmemories.ui.component.AttachmentOptionCard
 import com.recallingmemories.ui.component.formatAudioDuration
@@ -278,6 +286,66 @@ fun RecordScreen(
             viewModel.addAttachmentsFromUris(uris, context) { message ->
                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+
+    // 相册选择一个或多个视频（单段限制 60 秒 / 100MB，由 ViewModel 落盘前后校验）。
+    val videoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.addVideosFromUris(uris, context) { message ->
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    // 直接调用系统录像：写入 cache/video 临时文件，EXTRA_DURATION_LIMIT 约束 60 秒，返回后再校验时长与体积。
+    var pendingVideoFile by remember { mutableStateOf<File?>(null) }
+    val videoRecorderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val capturedFile = pendingVideoFile
+        pendingVideoFile = null
+        if (result.resultCode == Activity.RESULT_OK && capturedFile != null &&
+            capturedFile.exists() && capturedFile.length() > 0L
+        ) {
+            viewModel.addCapturedVideo(capturedFile, context) { message ->
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            capturedFile?.let { runCatching { if (it.exists()) it.delete() } }
+            if (result.resultCode == Activity.RESULT_OK) {
+                Toast.makeText(context, "未获取到录像文件，请检查相机应用是否支持保存到应用", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun launchVideoRecorder() {
+        val dir = File(context.cacheDir, "video").apply { mkdirs() }
+        val cutoff = System.currentTimeMillis() - 24L * 60 * 60 * 1000
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile && file.lastModified() < cutoff) runCatching { file.delete() }
+        }
+        val file = File(dir, "video_${System.currentTimeMillis()}.mp4")
+        val uri: Uri = try {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        } catch (_: Exception) {
+            Toast.makeText(context, "无法准备录像文件", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val intent = Intent(MediaStore.ACTION_VIDEO_CAPTURE).apply {
+            putExtra(MediaStore.EXTRA_OUTPUT, uri)
+            putExtra(MediaStore.EXTRA_VIDEO_QUALITY, 0)
+            putExtra(MediaStore.EXTRA_DURATION_LIMIT, 60)
+            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            clipData = ClipData.newRawUri("video", uri)
+        }
+        pendingVideoFile = file
+        runCatching { videoRecorderLauncher.launch(intent) }.onFailure {
+            pendingVideoFile = null
+            runCatching { if (file.exists()) file.delete() }
+            Toast.makeText(context, "无法打开录像机，请检查设备相机应用", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -798,6 +866,26 @@ fun RecordScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AttachmentOptionCard(
+                        icon = Icons.Default.Videocam,
+                        title = "录像",
+                        hint = "最长 60 秒",
+                        iconBackgroundColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                        iconTint = MaterialTheme.colorScheme.primary,
+                        onClick = { launchVideoRecorder() },
+                        modifier = Modifier.weight(1f)
+                    )
+                    AttachmentOptionCard(
+                        icon = Icons.Default.VideoLibrary,
+                        title = "视频",
+                        hint = "相册选择",
+                        iconBackgroundColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f),
+                        iconTint = MaterialTheme.colorScheme.tertiary,
+                        onClick = { videoPickerLauncher.launch("video/*") },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
             // 已选人物（点击可移除）
@@ -841,6 +929,14 @@ fun RecordScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(if (attachments.size == 1) 220.dp else 180.dp),
+                    onThumbnailClick = { domainAttachment ->
+                        if (domainAttachment.kind == Attachment.Kind.VIDEO) {
+                            val file = AttachmentStore.resolveFile(domainAttachment.path)
+                            if (!VideoSupport.openWithSystemPlayer(context, file)) {
+                                Toast.makeText(context, "无法打开视频，文件可能已被移除", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
                     onRemoveClick = { domainAttachment ->
                         // 按 id 找回对应的实体并删除（含磁盘文件）。
                         attachments.firstOrNull { it.id.toString() == domainAttachment.id.toString() }

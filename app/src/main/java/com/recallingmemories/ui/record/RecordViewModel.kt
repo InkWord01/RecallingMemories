@@ -17,6 +17,8 @@ import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.model.SpacetimeAnchor
 import com.recallingmemories.domain.usecase.RecordSavePolicy
 import com.recallingmemories.domain.usecase.SaveMemoryUseCase
+import com.recallingmemories.domain.usecase.VideoAttachmentPolicy
+import com.recallingmemories.domain.usecase.VideoValidationError
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.service.AudioRecorder
 import com.recallingmemories.service.DraftReferences
@@ -24,6 +26,7 @@ import com.recallingmemories.service.DraftService
 import com.recallingmemories.service.LocationService
 import com.recallingmemories.service.SpeechService
 import com.recallingmemories.service.TagSettingsService
+import com.recallingmemories.service.VideoSupport
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -317,6 +320,121 @@ class RecordViewModel @Inject constructor(
             } else {
                 onError("照片保存失败，请重试")
             }
+        }
+    }
+
+    /** 相册选择一个或多个视频：校验 60 秒/100MB 限制后落盘并加入草稿。 */
+    fun addVideosFromUris(
+        uris: List<Uri>,
+        context: Context,
+        onMessage: (String) -> Unit = {}
+    ) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val added = mutableListOf<AttachmentEntity>()
+            var tooLong = 0
+            var tooLarge = 0
+            var failed = 0
+            withContext(Dispatchers.IO) {
+                uris.forEach { uri ->
+                    val entity = runCatching {
+                        AttachmentStore.saveFromUri(
+                            context,
+                            uri,
+                            maxBytes = VideoAttachmentPolicy.MAX_SIZE_BYTES
+                        )
+                    }.getOrNull()
+                    if (entity == null) {
+                        failed++
+                        return@forEach
+                    }
+                    if (entity.kindRaw != "video") {
+                        AttachmentStore.deleteFile(entity.path)
+                        failed++
+                        return@forEach
+                    }
+                    val file = AttachmentStore.resolveFile(entity.path)
+                    val durationMs = VideoSupport.readDurationMs(file)
+                    when (VideoAttachmentPolicy.validate(durationMs, file.length())) {
+                        null -> {
+                            // 预生成首帧缩略图，列表/详情首次展示更快。
+                            VideoSupport.ensureThumbnail(context, file, entity.id)
+                            added.add(entity.copy(duration = durationMs.takeIf { it > 0 }?.div(1000.0)))
+                        }
+                        VideoValidationError.TOO_LONG -> {
+                            AttachmentStore.deleteFile(entity.path)
+                            tooLong++
+                        }
+                        VideoValidationError.TOO_LARGE -> {
+                            AttachmentStore.deleteFile(entity.path)
+                            tooLarge++
+                        }
+                        VideoValidationError.EMPTY -> {
+                            AttachmentStore.deleteFile(entity.path)
+                            failed++
+                        }
+                    }
+                }
+            }
+            if (added.isNotEmpty()) {
+                attachments.addAll(added)
+                persistDraft()
+            }
+            val problems = buildList {
+                if (tooLong > 0) add("$tooLong 段视频超过 60 秒")
+                if (tooLarge > 0) add("$tooLarge 段视频超过 100MB")
+                if (failed > 0) add("$failed 个视频无法读取")
+            }
+            val message = if (problems.isNotEmpty()) {
+                problems.joinToString("，") + "，未添加"
+            } else if (added.isNotEmpty()) {
+                "已添加 ${added.size} 段视频"
+            } else ""
+            if (message.isNotBlank()) onMessage(message)
+        }
+    }
+
+    /** 系统录像完成后导入缓存文件：校验时长/体积，校验失败或成功都清理缓存临时文件。 */
+    fun addCapturedVideo(file: File, context: Context, onMessage: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                try {
+                    if (!file.exists() || file.length() <= 0L) {
+                        null to "视频录制已取消或文件为空"
+                    } else {
+                        val durationMs = VideoSupport.readDurationMs(file)
+                        when (VideoAttachmentPolicy.validate(durationMs, file.length())) {
+                            VideoValidationError.EMPTY -> null to "视频文件为空，未保存"
+                            VideoValidationError.TOO_LARGE -> null to "视频文件超过 100MB，未保存"
+                            VideoValidationError.TOO_LONG -> null to "视频超过 60 秒，未保存"
+                            null -> {
+                                val entity = AttachmentStore.saveFromFile(
+                                    source = file,
+                                    kindRaw = "video",
+                                    extension = "mp4",
+                                    maxBytes = VideoAttachmentPolicy.MAX_SIZE_BYTES
+                                )
+                                if (entity == null) {
+                                    null to "视频保存失败，请重试"
+                                } else {
+                                    val savedFile = AttachmentStore.resolveFile(entity.path)
+                                    VideoSupport.ensureThumbnail(context = context, file = savedFile, key = entity.id)
+                                    entity.copy(duration = durationMs.takeIf { it > 0 }?.div(1000.0)) to
+                                        "已添加视频（${VideoAttachmentPolicy.formatDuration(durationMs)}）"
+                                }
+                            }
+                        }
+                    }
+                } finally {
+                    runCatching { if (file.exists()) file.delete() }
+                }
+            }
+            val (attachment, message) = outcome
+            if (attachment != null) {
+                attachments.add(attachment)
+                persistDraft()
+            }
+            if (message.isNotBlank()) onMessage(message)
         }
     }
 

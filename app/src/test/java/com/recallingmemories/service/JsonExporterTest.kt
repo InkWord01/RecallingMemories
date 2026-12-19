@@ -126,7 +126,8 @@ class JsonExporterTest {
             people = listOf(Person(name = "小明")),
             attachments = listOf(
                 Attachment(kind = Attachment.Kind.PHOTO, path = "1.jpg"),
-                Attachment(kind = Attachment.Kind.AUDIO, path = "2.m4a")
+                Attachment(kind = Attachment.Kind.AUDIO, path = "2.m4a"),
+                Attachment(kind = Attachment.Kind.VIDEO, path = "3.mp4", duration = 12.5)
             )
         )
 
@@ -135,6 +136,7 @@ class JsonExporterTest {
         assertTrue(full.contains("小明"))
         assertTrue(full.contains("照片：1 张"))
         assertTrue(full.contains("语音：1 段"))
+        assertTrue(full.contains("视频：1 段（共约 0:12）"))
 
         val minimal = markdownExporter.export(
             listOf(memory),
@@ -149,6 +151,7 @@ class JsonExporterTest {
         assertFalse(minimal.contains("小明"))
         assertFalse(minimal.contains("照片："))
         assertFalse(minimal.contains("语音："))
+        assertFalse(minimal.contains("视频："))
         assertTrue(minimal.contains("今天去了公园"))
     }
 }

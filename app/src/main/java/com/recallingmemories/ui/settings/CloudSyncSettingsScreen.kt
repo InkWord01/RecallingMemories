@@ -331,7 +331,7 @@ fun CloudSyncSettingsScreen(
                         .verticalScroll(rememberScrollState())
                 ) {
                     Text(
-                        text = "备份会打包全部记忆、人物、标签与附件。",
+                        text = "备份会打包全部记忆、人物、标签与附件（含照片、语音与视频）。视频文件体积可能较大，请确保设备有足够剩余存储空间。",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Spacer(modifier = Modifier.height(8.dp))

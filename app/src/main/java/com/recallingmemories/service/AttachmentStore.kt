@@ -76,7 +76,11 @@ class AttachmentStore @Inject constructor(
          * 把 Uri 内容流式复制到内部 Attachments 目录，限制大小并先写临时文件再原子重命名；
          * 失败时清理临时文件，避免留下半截文件。应在 IO 线程调用。
          */
-        fun saveFromUri(context: Context, uri: Uri): com.recallingmemories.data.model.AttachmentEntity? {
+        fun saveFromUri(
+            context: Context,
+            uri: Uri,
+            maxBytes: Long = MAX_ATTACHMENT_BYTES
+        ): com.recallingmemories.data.model.AttachmentEntity? {
             val mimeType = context.contentResolver.getType(uri)
             val extension = resolveExtension(mimeType, uri)
             val kindRaw = when {
@@ -92,7 +96,7 @@ class AttachmentStore @Inject constructor(
                 val inputStream = context.contentResolver.openInputStream(uri) ?: return null
                 inputStream.use { stream ->
                     tempFile.outputStream().buffered().use { output ->
-                        copyWithLimit(stream, output, MAX_ATTACHMENT_BYTES)
+                        copyWithLimit(stream, output, maxBytes)
                     }
                 }
                 if (finalFile.exists()) finalFile.delete()
@@ -120,9 +124,10 @@ class AttachmentStore @Inject constructor(
         fun saveFromFile(
             source: File,
             kindRaw: String = "photo",
-            extension: String = "jpg"
+            extension: String = "jpg",
+            maxBytes: Long = MAX_ATTACHMENT_BYTES
         ): com.recallingmemories.data.model.AttachmentEntity? {
-            if (!source.exists() || source.length() <= 0L || source.length() > MAX_ATTACHMENT_BYTES) return null
+            if (!source.exists() || source.length() <= 0L || source.length() > maxBytes) return null
             val safeExtension = extension.takeIf { it.matches(Regex("[a-zA-Z0-9]{1,8}")) } ?: "jpg"
             val filename = "${UUID.randomUUID()}.${safeExtension.lowercase()}"
             val finalFile = File(getRootDir(), filename)
@@ -130,7 +135,7 @@ class AttachmentStore @Inject constructor(
             return try {
                 source.inputStream().use { input ->
                     tempFile.outputStream().buffered().use { output ->
-                        copyWithLimit(input, output, MAX_ATTACHMENT_BYTES)
+                        copyWithLimit(input, output, maxBytes)
                     }
                 }
                 if (finalFile.exists()) finalFile.delete()

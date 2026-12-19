@@ -3,6 +3,7 @@ package com.recallingmemories.service
 import com.recallingmemories.domain.model.ExportContentOptions
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.usecase.ExportPolicy
+import com.recallingmemories.domain.usecase.VideoAttachmentPolicy
 import java.text.SimpleDateFormat
 import java.util.Locale
 import javax.inject.Inject
@@ -60,6 +61,14 @@ class MarkdownExporter @Inject constructor() {
                 val audioCount = ExportPolicy.audioAttachments(memory).size
                 if (audioCount > 0) {
                     sb.appendLine("- 语音：$audioCount 段")
+                }
+                val videos = ExportPolicy.videoAttachments(memory)
+                if (videos.isNotEmpty()) {
+                    val totalMs = videos.sumOf { ((it.duration ?: 0.0) * 1000.0).toLong() }
+                    val durationNote = if (totalMs > 0L) {
+                        "（共约 ${VideoAttachmentPolicy.formatDuration(totalMs)}）"
+                    } else ""
+                    sb.appendLine("- 视频：${videos.size} 段$durationNote")
                 }
 
                 memory.moodTag?.let {
