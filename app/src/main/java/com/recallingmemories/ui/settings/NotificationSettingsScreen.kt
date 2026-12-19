@@ -119,7 +119,7 @@ fun NotificationSettingsScreen(
             SectionHeader(title = "日常提醒")
             SettingToggleItem(
                 title = "每日记录提醒",
-                subtitle = "每晚 21 点提醒你记录此刻",
+                subtitle = "每晚 21 点带上今日一问，点击自动带入记录模板",
                 checked = dailyReminderEnabled,
                 onCheckedChange = { enabled ->
                     if (enabled) enableWithNotificationPermission { viewModel.setDailyReminder(true) }

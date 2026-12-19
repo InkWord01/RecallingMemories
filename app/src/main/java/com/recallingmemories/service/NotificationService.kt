@@ -79,15 +79,22 @@ class NotificationService @Inject constructor(
     }
 
     /**
-     * 每日记录提醒：点击后打开记录页（deep link recallingmemories://record）。
-     * 用独立通知 id 与渠道。
+     * 每日记录提醒：点击后打开记录页（deep link recallingmemories://record），
+     * 可携带 template 参数让记录页自动带入对应模板；用独立通知 id 与渠道。
      */
-    fun showReminderNotification(title: String, body: String) {
+    fun showReminderNotification(title: String, body: String, templateId: String? = null) {
         ensureChannel(REMINDER_CHANNEL_ID, "每日记录提醒", "每晚提醒你记录此刻")
 
+        val data = Uri.Builder()
+            .scheme("recallingmemories")
+            .authority("record")
+            .apply {
+                if (!templateId.isNullOrBlank()) appendQueryParameter("template", templateId)
+            }
+            .build()
         val intent = Intent(
             Intent.ACTION_VIEW,
-            Uri.parse("recallingmemories://record"),
+            data,
             context,
             MainActivity::class.java
         )
@@ -100,6 +107,7 @@ class NotificationService @Inject constructor(
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(title)
             .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)

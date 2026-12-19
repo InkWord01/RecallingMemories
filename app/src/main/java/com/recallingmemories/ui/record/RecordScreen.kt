@@ -1,6 +1,7 @@
 package com.recallingmemories.ui.record
 
 import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -78,6 +79,8 @@ import androidx.core.content.FileProvider
 import com.recallingmemories.data.model.AttachmentEntity
 import com.recallingmemories.data.model.PersonEntity
 import com.recallingmemories.domain.model.Attachment
+import com.recallingmemories.domain.model.DailyPromptProvider
+import com.recallingmemories.domain.model.RecordTemplate
 import com.recallingmemories.ui.component.AddTagBottomSheet
 import com.recallingmemories.ui.component.AttachmentOptionCard
 import com.recallingmemories.ui.component.formatAudioDuration
@@ -94,8 +97,11 @@ import com.recallingmemories.ui.theme.AppRadius
 import com.recallingmemories.ui.theme.AppSpacing
 import kotlinx.coroutines.launch
 import java.io.File
+import java.time.LocalDate
 import java.util.Date
 import java.util.UUID
+
+private const val KEY_PROMPT_COLLAPSED_DAY = "collapsed_day"
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -107,6 +113,8 @@ fun RecordScreen(
     onAutoLocateHandled: () -> Unit = {},
     recordPersonIdSignal: String? = null,
     onRecordPersonHandled: () -> Unit = {},
+    templateSignal: String? = null,
+    onTemplateHandled: () -> Unit = {},
     viewModel: RecordViewModel = hiltViewModel()
 ) {
     val draftText by viewModel.draftText
@@ -130,6 +138,15 @@ fun RecordScreen(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val todayPrompt = remember { DailyPromptProvider.promptForDate(LocalDate.now()) }
+    val todayEpochDay = remember { LocalDate.now().toEpochDay() }
+    val promptPrefs = remember(context) {
+        context.getSharedPreferences("daily_prompt_prefs", Context.MODE_PRIVATE)
+    }
+    // 每天默认展开一次；用户当天手动收起后记住选择，次日重新展开，不长期打扰输入。
+    var promptExpanded by rememberSaveable {
+        mutableStateOf(promptPrefs.getLong(KEY_PROMPT_COLLAPSED_DAY, Long.MIN_VALUE) != todayEpochDay)
+    }
     var showPeoplePicker by rememberSaveable { mutableStateOf(false) }
     var showAddTagSheet by rememberSaveable { mutableStateOf(false) }
     var showEmojiPicker by rememberSaveable { mutableStateOf(false) }
@@ -163,6 +180,69 @@ fun RecordScreen(
         val limited = limitTextFieldValue(TextFieldValue(replaced, TextRange(cursor)))
         textFieldValue = limited
         viewModel.updateDraft(limited.text)
+    }
+
+    fun setPromptCardExpanded(expanded: Boolean) {
+        promptExpanded = expanded
+        promptPrefs.edit().apply {
+            if (expanded) remove(KEY_PROMPT_COLLAPSED_DAY) else putLong(KEY_PROMPT_COLLAPSED_DAY, todayEpochDay)
+        }.apply()
+    }
+
+    fun replaceDraftText(rawText: String, cursorPosition: Int) {
+        val limitedText = RecordViewModel.limitText(rawText)
+        val safeCursor = cursorPosition.coerceIn(0, limitedText.length)
+        viewModel.updateDraft(rawText)
+        textFieldValue = TextFieldValue(limitedText, TextRange(safeCursor))
+    }
+
+    fun applyTemplate(template: RecordTemplate) {
+        val current = viewModel.draftText.value
+        val signature = template.body.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+        if (current.isNotBlank() && signature.isNotBlank() && current.contains(signature)) {
+            setPromptCardExpanded(false)
+            Toast.makeText(context, "模板「${template.title}」已在记录中", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val wasBlank = current.isBlank()
+        val rawText = if (wasBlank) template.body else current.trimEnd() + "\n\n" + template.body
+        val limitedText = RecordViewModel.limitText(rawText)
+        val cursor = if (wasBlank) {
+            DailyPromptProvider.cursorOffset(template).coerceAtMost(limitedText.length)
+        } else {
+            limitedText.length
+        }
+        replaceDraftText(rawText, cursor)
+        setPromptCardExpanded(false)
+        val truncated = limitedText.length < rawText.length
+        Toast.makeText(
+            context,
+            when {
+                wasBlank -> "已套用模板：${template.title}"
+                truncated -> "已追加模板：${template.title}（超出 500 字部分已截断）"
+                else -> "已在末尾追加模板：${template.title}"
+            },
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    fun useDailyPrompt() {
+        val current = viewModel.draftText.value
+        if (current.codePointCount(0, current.length) >= RecordViewModel.MAX_TEXT_LENGTH) {
+            Toast.makeText(context, "已达到 500 字上限，可删减后再插入", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val snippet = "「${todayPrompt.question}」\n"
+        val rawText = if (current.isBlank()) snippet else current.trimEnd() + "\n" + snippet
+        val limitedText = RecordViewModel.limitText(rawText)
+        replaceDraftText(rawText, limitedText.length)
+        setPromptCardExpanded(false)
+        val message = if (limitedText.length < rawText.length) {
+            "已插入今日一问（超出 500 字部分已截断）"
+        } else {
+            "已插入今日一问，接着写下你的答案"
+        }
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
 
     // 一次多选照片，减少选完一张再次点「照片」的重复操作。
@@ -298,6 +378,16 @@ fun RecordScreen(
         }
     }
 
+    // 从每日提醒通知进入时自动带入模板；若仍在询问是否继续旧草稿，则等用户决策后再应用。
+    LaunchedEffect(templateSignal, pendingResumeDraft) {
+        val templateId = templateSignal ?: return@LaunchedEffect
+        if (pendingResumeDraft != null) return@LaunchedEffect
+        DailyPromptProvider.templateById(templateId)?.let { template ->
+            applyTemplate(template)
+        }
+        onTemplateHandled()
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -367,6 +457,16 @@ fun RecordScreen(
                 onTimestampChanged = { timestamp ->
                     viewModel.updateTimestamp(timestamp)
                 }
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            TodayPromptCard(
+                prompt = todayPrompt,
+                expanded = promptExpanded,
+                onToggleExpanded = { setPromptCardExpanded(!promptExpanded) },
+                onUsePrompt = { useDailyPrompt() },
+                onTemplateSelected = { template -> applyTemplate(template) }
             )
 
             Spacer(modifier = Modifier.height(22.dp))

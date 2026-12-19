@@ -35,12 +35,16 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.MutableStateFlow
 import javax.inject.Inject
 
+/** 携带递增事件号的 Intent：即使连续两次深链内容相同，也能重新触发导航/模板带入。 */
+data class NavIntentEvent(val eventId: Long, val intent: Intent?)
+
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
     @Inject
     lateinit var appLockService: AppLockService
 
-    private val currentIntent = MutableStateFlow<Intent?>(null)
+    private val currentIntent = MutableStateFlow(NavIntentEvent(0L, null))
+    private var intentEventSeq = 0L
     private val lockedState = MutableStateFlow(false)
     private var backgroundAtElapsed = 0L
 
@@ -61,14 +65,15 @@ class MainActivity : FragmentActivity() {
         // Hilt 字段注入在 super.onCreate 中完成，此后才能读取应用锁配置。
         lockedState.value = appLockService.isEnabled()
         applySecureFlag(appLockService.config.value)
-        currentIntent.value = intent
+        currentIntent.value = NavIntentEvent(intentEventSeq, intent)
 
         // 适配 Realme UI 7.0 挖孔屏/刘海屏
         setupDisplayCutout()
 
         setContent {
             val restoreCompleted by app.restoreCompleted.collectAsState()
-            val activeIntent by currentIntent.collectAsState()
+            val activeIntentEvent by currentIntent.collectAsState()
+            val activeIntent = activeIntentEvent.intent
             val locked by lockedState.collectAsState()
             val lockConfig by appLockService.config.collectAsState()
             // ThemeManager 已在 App.onCreate 初始化，这里只读取当前主题。
@@ -121,7 +126,10 @@ class MainActivity : FragmentActivity() {
                                 }
                             )
                         } else {
-                            AppNavGraph(intent = activeIntent ?: intent)
+                            AppNavGraph(
+                                intent = activeIntent ?: intent,
+                                intentEventId = activeIntentEvent.eventId
+                            )
                         }
                     }
                 }
@@ -237,6 +245,7 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        currentIntent.value = intent
+        intentEventSeq += 1
+        currentIntent.value = NavIntentEvent(intentEventSeq, intent)
     }
 }

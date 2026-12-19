@@ -4,9 +4,11 @@ import android.content.Context
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.recallingmemories.domain.model.DailyPromptProvider
 import com.recallingmemories.service.NotificationService
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import java.time.LocalDate
 
 /**
  * 每日记录提醒：在固定时段提醒用户记录当下。
@@ -22,9 +24,12 @@ class DailyReminderWorker @AssistedInject constructor(
 
     override suspend fun doWork(): Result {
         return try {
+            // 通知文案带上当天问题，点击后记录页自动带入「今日复盘」模板。
+            val prompt = DailyPromptProvider.promptForDate(LocalDate.now())
             notificationService.showReminderNotification(
-                title = "拾忆提醒",
-                body = "今天有什么想记录的吗？打开拾忆，留住此刻的想法。"
+                title = "今日一问 · 拾忆",
+                body = prompt.question,
+                templateId = DailyPromptProvider.TEMPLATE_DAILY_REVIEW
             )
             Result.success()
         } catch (e: SecurityException) {

@@ -47,7 +47,7 @@ import com.recallingmemories.ui.profile.UserManualScreen
 import com.recallingmemories.ui.settings.ThemeSettingsScreen
 
 @Composable
-fun AppNavGraph(intent: Intent? = null) {
+fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
     val navController = rememberNavController()
     val context = LocalContext.current
     val onboardingService = remember(context) { OnboardingService(context) }
@@ -58,6 +58,8 @@ fun AppNavGraph(intent: Intent? = null) {
     var recordLocateSignal by remember { mutableStateOf(0) }
     // 人物详情页发起“记录与 TA 的此刻”时携带人物 id，记录页预选后清空。
     var recordPersonIdSignal by remember { mutableStateOf<String?>(null) }
+    // 每日提醒通知携带的模板 id，记录页带入模板后清空。
+    var recordTemplateSignal by remember { mutableStateOf<String?>(null) }
 
     if (!privacyDecided) {
         PrivacyConsentScreen(
@@ -92,17 +94,20 @@ fun AppNavGraph(intent: Intent? = null) {
     val showBottomBar = currentRoute in tabs.map { it.route }
 
     // 解析启动/新 Intent 的 deep link（recallingmemories://record | on-this-day | memory/{id}），
-    // 来源：通知点击、桌面 widget 等；每次新的 Intent 对象只处理一次。
-    var deepLinkHandled by remember { mutableStateOf<Intent?>(null) }
-    LaunchedEffect(intent) {
-        if (intent == null || intent === deepLinkHandled) return@LaunchedEffect
-        deepLinkHandled = intent
+    // 来源：通知点击、桌面 widget 等；每次新的 Intent 事件只处理一次。
+    var deepLinkHandled by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(intent, intentEventId) {
+        if (intent == null || intentEventId == deepLinkHandled) return@LaunchedEffect
+        deepLinkHandled = intentEventId
         val data = intent.data ?: return@LaunchedEffect
         when (data.host) {
-            "record" -> navController.navigate(Screen.Record.route) {
-                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                launchSingleTop = true
-                restoreState = true
+            "record" -> {
+                recordTemplateSignal = data.getQueryParameter("template")?.takeIf { it.isNotBlank() }
+                navController.navigate(Screen.Record.route) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
             }
             "on-this-day" -> navController.navigate(Screen.OnThisDay.route)
             "memory" -> {
@@ -150,6 +155,8 @@ fun AppNavGraph(intent: Intent? = null) {
                     onAutoLocateHandled = { recordLocateSignal = 0 },
                     recordPersonIdSignal = recordPersonIdSignal,
                     onRecordPersonHandled = { recordPersonIdSignal = null },
+                    templateSignal = recordTemplateSignal,
+                    onTemplateHandled = { recordTemplateSignal = null },
                     onNavigateToTimeline = {
                         navController.navigate(Screen.Timeline.route) {
                             popUpTo(Screen.Record.route) {
