@@ -1,28 +1,37 @@
 package com.recallingmemories.ui.export
 
+import android.content.Context
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,26 +50,33 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import java.io.File
+import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ExportScreen(
     onBackClick: () -> Unit = {},
     viewModel: ExportViewModel = hiltViewModel()
 ) {
     val isExporting by viewModel.isExporting.collectAsState()
+    val exportProgress by viewModel.exportProgress.collectAsState()
     val exportResult by viewModel.exportResult.collectAsState()
     val startDate by viewModel.startDate.collectAsState()
     val endDate by viewModel.endDate.collectAsState()
+    val contentOptions by viewModel.contentOptions.collectAsState()
     val context = LocalContext.current
-    val dateFmt = remember { java.text.SimpleDateFormat("yyyy/M/d", java.util.Locale.CHINA) }
+    val dateFmt = remember { java.text.SimpleDateFormat("yyyy/M/d", Locale.CHINA) }
 
     var showStartPicker by remember { mutableStateOf(false) }
     var showEndPicker by remember { mutableStateOf(false) }
+    var pendingDeletePath by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         topBar = {
@@ -78,42 +94,35 @@ fun ExportScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            Icon(
-                imageVector = Icons.Default.DateRange,
-                contentDescription = null,
-                modifier = Modifier.height(72.dp),
-                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.DateRange,
+                    contentDescription = null,
+                    modifier = Modifier.size(32.dp),
+                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = "导出您的记忆",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "PDF 自动生成封面、目录、照片网格与页码",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
 
-            Spacer(modifier = Modifier.height(20.dp))
-
-            Text(
-                text = "导出您的记忆",
-                style = MaterialTheme.typography.headlineMedium
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = "将所有记忆导出为 Markdown 或 PDF，方便备份与阅读。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             // 日期范围筛选（可选）：默认全量，选了起止则只导出该闭区间内的记忆。
-            Text(
-                text = "导出范围",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+            SectionLabel("导出范围")
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -142,57 +151,110 @@ fun ExportScreen(
                 ) {
                     Text("清除范围（导出全部）", style = MaterialTheme.typography.labelMedium)
                 }
+            } else {
+                Spacer(modifier = Modifier.height(6.dp))
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(8.dp))
+            SectionLabel("导出内容")
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
+                ContentOptionChip(
+                    label = "照片",
+                    checked = contentOptions.includePhotos,
+                    onToggle = {
+                        viewModel.setContentOptions(
+                            contentOptions.copy(includePhotos = !contentOptions.includePhotos)
+                        )
+                    }
+                )
+                ContentOptionChip(
+                    label = "语音",
+                    checked = contentOptions.includeAudio,
+                    onToggle = {
+                        viewModel.setContentOptions(
+                            contentOptions.copy(includeAudio = !contentOptions.includeAudio)
+                        )
+                    }
+                )
+                ContentOptionChip(
+                    label = "地点",
+                    checked = contentOptions.includeLocation,
+                    onToggle = {
+                        viewModel.setContentOptions(
+                            contentOptions.copy(includeLocation = !contentOptions.includeLocation)
+                        )
+                    }
+                )
+                ContentOptionChip(
+                    label = "人物",
+                    checked = contentOptions.includePeople,
+                    onToggle = {
+                        viewModel.setContentOptions(
+                            contentOptions.copy(includePeople = !contentOptions.includePeople)
+                        )
+                    }
+                )
+            }
+            Text(
+                text = "当前包含：${contentOptions.enabledSummary}（未勾选的内容不会出现在任何导出格式中）",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+            SectionLabel("导出格式")
 
             Button(
-                onClick = { viewModel.exportMarkdown() },
-                modifier = Modifier.fillMaxWidth(),
+                onClick = { viewModel.exportPdf() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
                 enabled = !isExporting,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary
                 )
             ) {
-                if (isExporting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.height(20.dp),
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.List,
-                        contentDescription = null,
-                        modifier = Modifier.height(20.dp)
-                    )
+                Text("导出 PDF 回忆书")
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { viewModel.exportMarkdown() },
+                    modifier = Modifier.weight(1f),
+                    enabled = !isExporting
+                ) {
+                    Text("导出 Markdown")
                 }
-                Spacer(modifier = Modifier.padding(horizontal = 8.dp))
-                Text(if (isExporting) "导出中..." else "导出 Markdown")
+                OutlinedButton(
+                    onClick = { viewModel.exportJson() },
+                    modifier = Modifier.weight(1f),
+                    enabled = !isExporting
+                ) {
+                    Text("导出 JSON")
+                }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            OutlinedButton(
-                onClick = { viewModel.exportPdf() },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !isExporting
-            ) {
-                Text("导出 PDF")
+            if (isExporting) {
+                Spacer(modifier = Modifier.height(14.dp))
+                ExportProgressCard(
+                    format = exportProgress?.format ?: "",
+                    progress = exportProgress?.progress ?: 0f,
+                    onCancel = viewModel::cancelExport
+                )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            OutlinedButton(
-                onClick = { viewModel.shareExport() },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !isExporting
-            ) {
-                Text("导出并分享")
-            }
-
-            // 导出结果卡片：展示文件路径并提供「分享」入口（原实现只 Toast，用户不知道文件在哪）。
+            // 导出结果卡片：展示文件路径，提供打开 / 分享 / 删除 / 复制路径。
             exportResult?.let { result ->
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(18.dp))
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.medium,
@@ -213,6 +275,9 @@ fun ExportScreen(
                             }
                         )
                         result.filePath?.let { path ->
+                            val sizeText = remember(path) {
+                                File(path).takeIf { it.exists() }?.let { formatFileSize(it.length()) }
+                            }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = path,
@@ -221,34 +286,58 @@ fun ExportScreen(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = {
-                                        Toast.makeText(context, "路径已复制：$path", Toast.LENGTH_SHORT).show()
-                                        // 复制到剪贴板
-                                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                                            as android.content.ClipboardManager
-                                        clipboard.setPrimaryClip(
-                                            android.content.ClipData.newPlainText("导出文件路径", path)
-                                        )
-                                    }
-                                ) {
-                                    Text("复制路径")
-                                }
+                            sizeText?.let {
+                                Text(
+                                    text = "文件大小：$it",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 Button(
-                                    onClick = { viewModel.shareFile(path) },
+                                    onClick = {
+                                        if (!viewModel.openFile(path)) {
+                                            Toast.makeText(
+                                                context,
+                                                "未找到可打开该文件的应用",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = MaterialTheme.colorScheme.primary
                                     )
                                 ) {
+                                    Text("打开")
+                                }
+                                OutlinedButton(onClick = { viewModel.shareFile(path) }) {
                                     Icon(
                                         imageVector = Icons.Default.Share,
                                         contentDescription = null,
-                                        modifier = Modifier.height(18.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
                                     Text("分享")
+                                }
+                                OutlinedButton(
+                                    onClick = { pendingDeletePath = path },
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.error
+                                    )
+                                ) {
+                                    Text("删除")
+                                }
+                                TextButton(
+                                    onClick = {
+                                        copyPathToClipboard(context, path)
+                                        Toast.makeText(context, "路径已复制", Toast.LENGTH_SHORT).show()
+                                    }
+                                ) {
+                                    Text("复制路径")
                                 }
                             }
                         }
@@ -256,13 +345,14 @@ fun ExportScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             Text(
-                text = "导出内容包括：文字、日期时间、地点、人物、标签、心情",
+                text = "导出内容：文字、日期、心情、标签，以及勾选的照片/语音/地点/人物；PDF 会按月份生成目录并在页脚显示页码。",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 
@@ -297,4 +387,137 @@ fun ExportScreen(
             }
         ) { DatePicker(state = state) }
     }
+
+    pendingDeletePath?.let { path ->
+        AlertDialog(
+            onDismissRequest = { pendingDeletePath = null },
+            title = { Text("删除导出文件") },
+            text = { Text("确定删除这个导出文件吗？删除后无法恢复，已导出的记忆不会受影响。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val target = path
+                    pendingDeletePath = null
+                    val ok = viewModel.deleteExportFile(target)
+                    Toast.makeText(
+                        context,
+                        if (ok) "已删除导出文件" else "删除失败，请重试",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeletePath = null }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.padding(bottom = 8.dp)
+    )
+}
+
+@Composable
+private fun ContentOptionChip(
+    label: String,
+    checked: Boolean,
+    onToggle: () -> Unit
+) {
+    FilterChip(
+        selected = checked,
+        onClick = onToggle,
+        label = { Text(label) },
+        leadingIcon = if (checked) {
+            {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        } else {
+            null
+        }
+    )
+}
+
+@Composable
+private fun ExportProgressCard(
+    format: String,
+    progress: Float,
+    onCancel: () -> Unit
+) {
+    val safeProgress = progress.coerceIn(0f, 1f)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "正在导出 ${format.ifBlank { "文件" }}…",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "${(safeProgress * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(safeProgress.coerceAtLeast(0.02f))
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.primary)
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = if (format == "PDF") {
+                    "正在排版封面、目录与正文并处理照片，请稍候…"
+                } else {
+                    "正在整理记忆数据并写入文件…"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            TextButton(
+                onClick = onCancel,
+                modifier = Modifier.align(Alignment.End)
+            ) {
+                Text("取消导出")
+            }
+        }
+    }
+}
+
+private fun formatFileSize(bytes: Long): String = when {
+    bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", bytes / (1024f * 1024f))
+    bytes >= 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024f)
+    else -> "$bytes B"
+}
+
+private fun copyPathToClipboard(context: Context, path: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("导出文件路径", path))
 }

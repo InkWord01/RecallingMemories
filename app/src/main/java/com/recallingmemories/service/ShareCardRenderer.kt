@@ -526,9 +526,9 @@ class ShareCardRenderer @Inject constructor(
                     BitmapFactory.decodeStream(it, null, bounds)
                 }
             } else {
-                val file = java.io.File(path)
+                val file = resolveAttachmentFile(path)
                 if (!file.exists()) return null
-                BitmapFactory.decodeFile(path, bounds)
+                BitmapFactory.decodeFile(file.absolutePath, bounds)
             }
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
             var sampleSize = 1
@@ -541,11 +541,18 @@ class ShareCardRenderer @Inject constructor(
                     BitmapFactory.decodeStream(it, null, decodeOptions)
                 }
             } else {
-                BitmapFactory.decodeFile(path, decodeOptions)
+                BitmapFactory.decodeFile(resolveAttachmentFile(path).absolutePath, decodeOptions)
             }
         } catch (e: Exception) {
             null
         }
+    }
+
+    private fun resolveAttachmentFile(path: String): java.io.File {
+        val file = java.io.File(path)
+        if (file.isAbsolute) return file
+        val underAttachments = java.io.File(java.io.File(context.filesDir, "Attachments"), path)
+        return if (underAttachments.exists()) underAttachments else java.io.File(context.filesDir, path)
     }
 
     private fun drawPeopleRow(

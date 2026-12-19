@@ -1,5 +1,6 @@
 package com.recallingmemories.ui.export
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
@@ -7,13 +8,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.recallingmemories.data.repository.MemoryRepository
 import com.recallingmemories.domain.mapper.MemoryMapper
+import com.recallingmemories.domain.model.ExportContentOptions
 import com.recallingmemories.domain.model.Memory
+import com.recallingmemories.service.JsonExporter
 import com.recallingmemories.service.MarkdownExporter
 import com.recallingmemories.service.PdfExporter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,19 +34,31 @@ import java.util.Locale
 import java.util.TimeZone
 import javax.inject.Inject
 
+data class ExportProgress(
+    val format: String,
+    val progress: Float
+)
+
 @HiltViewModel
 class ExportViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val memoryRepository: MemoryRepository,
     private val markdownExporter: MarkdownExporter,
+    private val jsonExporter: JsonExporter,
     private val pdfExporter: PdfExporter
 ) : ViewModel() {
 
     private val _isExporting = MutableStateFlow(false)
     val isExporting: StateFlow<Boolean> = _isExporting.asStateFlow()
 
+    private val _exportProgress = MutableStateFlow<ExportProgress?>(null)
+    val exportProgress: StateFlow<ExportProgress?> = _exportProgress.asStateFlow()
+
     private val _exportResult = MutableStateFlow<ExportResult?>(null)
     val exportResult: StateFlow<ExportResult?> = _exportResult.asStateFlow()
+
+    private val _contentOptions = MutableStateFlow(ExportContentOptions())
+    val contentOptions: StateFlow<ExportContentOptions> = _contentOptions.asStateFlow()
 
     // 导出日期范围：保存 DatePicker 返回的 UTC 日期毫秒，过滤时转换为本地日期的起止边界。
     private val _startDate = MutableStateFlow<Long?>(null)
@@ -48,9 +66,15 @@ class ExportViewModel @Inject constructor(
     private val _endDate = MutableStateFlow<Long?>(null)
     val endDate: StateFlow<Long?> = _endDate.asStateFlow()
 
+    private var exportJob: Job? = null
+
     fun setStartDate(timestamp: Long?) { _startDate.value = timestamp }
     fun setEndDate(timestamp: Long?) { _endDate.value = timestamp }
     fun clearDateRange() { _startDate.value = null; _endDate.value = null }
+
+    fun setContentOptions(options: ExportContentOptions) {
+        _contentOptions.value = options
+    }
 
     /** 按当前日期范围加载并过滤记忆（闭区间：本地起始日 00:00:00.000 到结束日 23:59:59.999）。 */
     private suspend fun loadFilteredMemories(): List<Memory> {
@@ -102,102 +126,131 @@ class ExportViewModel @Inject constructor(
     private fun timestampName(): String =
         SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())
 
-    fun exportMarkdown() {
+    fun cancelExport() {
+        exportJob?.cancel()
+    }
+
+    private fun startExport(
+        format: String,
+        block: suspend ((Float) -> Unit) -> ExportResult
+    ) {
         if (_isExporting.value) return
-        viewModelScope.launch {
+        exportJob = viewModelScope.launch {
             _isExporting.value = true
+            _exportProgress.value = ExportProgress(format, 0f)
             try {
                 val result = withContext(Dispatchers.IO) {
-                    // 用 first() 只取一次最新数据，避免对热 Flow collect 永久挂起。
-                    val memories = loadFilteredMemories()
-                    if (memories.isEmpty()) {
-                        return@withContext ExportResult(false, "所选范围内没有可导出的记忆")
+                    block { progress ->
+                        _exportProgress.value = ExportProgress(format, progress.coerceIn(0f, 1f))
                     }
-                    val markdown = markdownExporter.export(memories)
-                    val exportFile = File(exportDir(), "拾忆导出_${timestampName()}.md")
-                    exportFile.writeText(markdown)
-                    ExportResult(true, "导出成功", exportFile.absolutePath)
                 }
                 _exportResult.value = result
             } catch (e: CancellationException) {
+                _exportResult.value = ExportResult(false, "已取消导出")
                 throw e
             } catch (e: Exception) {
-                _exportResult.value = ExportResult(false, "导出失败: ${e.message}")
+                _exportResult.value = ExportResult(false, "导出失败: ${e.message ?: "未知错误"}")
             } finally {
                 _isExporting.value = false
+                _exportProgress.value = null
+                exportJob = null
             }
         }
     }
 
-    fun shareExport() {
-        if (_isExporting.value) return
-        viewModelScope.launch {
-            _isExporting.value = true
-            try {
-                val exportFile = withContext(Dispatchers.IO) {
-                    val memories = loadFilteredMemories()
-                    if (memories.isEmpty()) return@withContext null
-                    val markdown = markdownExporter.export(memories)
-                    val file = File(exportDir(), "拾忆导出_${timestampName()}.md")
-                    file.writeText(markdown)
-                    file
-                }
-                if (exportFile == null) {
-                    _exportResult.value = ExportResult(false, "所选范围内没有可导出的记忆")
-                    return@launch
-                }
-                val uri = withContext(Dispatchers.IO) {
-                    FileProvider.getUriForFile(
-                        context,
-                        "${context.packageName}.fileprovider",
-                        exportFile
-                    )
-                }
-                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/markdown"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                context.startActivity(Intent.createChooser(shareIntent, "分享到"))
-                _exportResult.value = ExportResult(
-                    success = true,
-                    message = "已打开分享面板",
-                    filePath = exportFile.absolutePath
+    private suspend fun writeTextExport(
+        prefix: String,
+        extension: String,
+        content: String,
+        successMessage: String,
+        updateProgress: (Float) -> Unit
+    ): ExportResult {
+        val stamp = timestampName()
+        val dir = exportDir()
+        val finalFile = File(dir, "拾忆导出_${prefix}_$stamp.$extension")
+        val tempFile = File(dir, ".$stamp.$prefix.$extension.part")
+        return try {
+            tempFile.writeText(content, Charsets.UTF_8)
+            currentCoroutineContext().ensureActive()
+            if (finalFile.exists()) finalFile.delete()
+            if (!tempFile.renameTo(finalFile)) {
+                tempFile.copyTo(finalFile, overwrite = true)
+                tempFile.delete()
+            }
+            updateProgress(1f)
+            ExportResult(true, successMessage, finalFile.absolutePath)
+        } catch (e: Exception) {
+            tempFile.delete()
+            finalFile.delete()
+            throw e
+        }
+    }
+
+    fun exportMarkdown() {
+        val options = _contentOptions.value
+        startExport("Markdown") { updateProgress ->
+            val memories = loadFilteredMemories()
+            if (memories.isEmpty()) {
+                ExportResult(false, "所选范围内没有可导出的记忆")
+            } else {
+                updateProgress(0.25f)
+                val markdown = markdownExporter.export(memories, options)
+                currentCoroutineContext().ensureActive()
+                updateProgress(0.65f)
+                writeTextExport(
+                    prefix = "Markdown",
+                    extension = "md",
+                    content = markdown,
+                    successMessage = "Markdown 导出成功",
+                    updateProgress = updateProgress
                 )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _exportResult.value = ExportResult(false, "分享失败: ${e.message}")
-            } finally {
-                _isExporting.value = false
+            }
+        }
+    }
+
+    fun exportJson() {
+        val options = _contentOptions.value
+        startExport("JSON") { updateProgress ->
+            val memories = loadFilteredMemories()
+            if (memories.isEmpty()) {
+                ExportResult(false, "所选范围内没有可导出的记忆")
+            } else {
+                updateProgress(0.2f)
+                val json = jsonExporter.export(
+                    memories = memories,
+                    options = options,
+                    filesDir = context.filesDir.absolutePath
+                )
+                currentCoroutineContext().ensureActive()
+                updateProgress(0.65f)
+                writeTextExport(
+                    prefix = "JSON",
+                    extension = "json",
+                    content = json,
+                    successMessage = "JSON 导出成功",
+                    updateProgress = updateProgress
+                )
             }
         }
     }
 
     fun exportPdf() {
-        if (_isExporting.value) return
-        viewModelScope.launch {
-            _isExporting.value = true
-            try {
-                val result = withContext(Dispatchers.IO) {
-                    val memories = loadFilteredMemories()
-                    if (memories.isEmpty()) {
-                        return@withContext ExportResult(false, "所选范围内没有可导出的记忆")
-                    }
-                    val pdfPath = pdfExporter.export(memories)
-                    if (pdfPath != null) {
-                        ExportResult(true, "PDF 导出成功", pdfPath)
-                    } else {
-                        ExportResult(false, "PDF 导出失败")
-                    }
+        val options = _contentOptions.value
+        startExport("PDF") { updateProgress ->
+            val memories = loadFilteredMemories()
+            if (memories.isEmpty()) {
+                ExportResult(false, "所选范围内没有可导出的记忆")
+            } else {
+                val pdfPath = pdfExporter.export(
+                    memories = memories,
+                    options = options,
+                    onProgress = { progress -> updateProgress(progress) }
+                )
+                if (pdfPath != null) {
+                    ExportResult(true, "PDF 回忆书导出成功", pdfPath)
+                } else {
+                    ExportResult(false, "PDF 导出失败")
                 }
-                _exportResult.value = result
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _exportResult.value = ExportResult(false, "PDF 导出失败: ${e.message}")
-            } finally {
-                _isExporting.value = false
             }
         }
     }
@@ -206,26 +259,63 @@ class ExportViewModel @Inject constructor(
         _exportResult.value = null
     }
 
-    /**
-     * 分享已导出的文件（不再重复导出）。供导出结果卡片上的「分享」按钮调用。
-     * 根据扩展名选择 MIME 类型。
-     */
+    private fun mimeTypeFor(file: File): String = when (file.extension.lowercase()) {
+        "pdf" -> "application/pdf"
+        "md" -> "text/markdown"
+        "json" -> "application/json"
+        else -> "*/*"
+    }
+
+    /** 直接打开已导出的文件（PDF/Markdown/JSON），失败时返回 false 由界面提示。 */
+    fun openFile(filePath: String): Boolean {
+        val file = File(filePath)
+        if (!file.exists() || !file.isFile) return false
+        return runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mimeTypeFor(file))
+                clipData = ClipData.newRawUri("导出文件", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val chooser = Intent.createChooser(viewIntent, "打开导出文件").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+        }.isSuccess
+    }
+
+    /** 分享已导出的文件（不再重复导出）。 */
     fun shareFile(filePath: String) {
         val file = File(filePath)
         if (!file.exists()) return
-        val mime = when (file.extension.lowercase()) {
-            "pdf" -> "application/pdf"
-            "md" -> "text/markdown"
-            else -> "*/*"
-        }
         runCatching {
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                type = mime
+                type = mimeTypeFor(file)
                 putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newRawUri("导出文件", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            context.startActivity(Intent.createChooser(shareIntent, "分享到"))
+            val chooser = Intent.createChooser(shareIntent, "分享到").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+        }
+    }
+
+    /** 删除导出文件，仅允许删除 exports 目录内的文件。 */
+    fun deleteExportFile(filePath: String): Boolean {
+        return try {
+            val root = exportDir().canonicalFile
+            val target = File(filePath).canonicalFile
+            if (!target.path.startsWith(root.path + File.separator)) return false
+            val deleted = !target.exists() || target.delete()
+            if (deleted && _exportResult.value?.filePath == filePath) {
+                _exportResult.value = null
+            }
+            deleted
+        } catch (e: Exception) {
+            false
         }
     }
 }

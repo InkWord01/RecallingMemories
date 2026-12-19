@@ -1,5 +1,6 @@
 package com.recallingmemories.ui.search
 
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -86,10 +87,10 @@ import com.recallingmemories.domain.model.SavedSearch
 import com.recallingmemories.domain.model.SearchDatePreset
 import com.recallingmemories.domain.model.SearchFilters
 import com.recallingmemories.domain.model.SearchSortOrder
+import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.ui.component.EmptyStateView
 import com.recallingmemories.ui.component.recappBackground
 import com.recallingmemories.ui.theme.AppRadius
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -724,8 +725,15 @@ private fun SearchResultRow(
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
             ) {
+                val imageModel = remember(imagePath) {
+                    if (imagePath.startsWith("content://")) {
+                        Uri.parse(imagePath)
+                    } else {
+                        AttachmentStore.resolveFile(imagePath)
+                    }
+                }
                 AsyncImage(
-                    model = File(imagePath),
+                    model = imageModel,
                     contentDescription = "记忆照片",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

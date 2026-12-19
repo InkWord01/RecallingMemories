@@ -1,0 +1,154 @@
+package com.recallingmemories.service
+
+import com.google.gson.JsonParser
+import com.recallingmemories.domain.model.Attachment
+import com.recallingmemories.domain.model.ExportContentOptions
+import com.recallingmemories.domain.model.Memory
+import com.recallingmemories.domain.model.Person
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Date
+
+class JsonExporterTest {
+
+    private val exporter = JsonExporter()
+
+    @Test
+    fun exportsStructuredJsonWithRelativeAttachmentPaths() {
+        val exportedAt = Date(1_767_225_600_000L)
+        val memory = Memory(
+            text = "海边的\"一天\"\n很安静",
+            createdAt = Date(1_767_225_000_000L),
+            locationName = "青岛 · 栈桥",
+            latitude = 36.06,
+            longitude = 120.31,
+            moodTag = "平静",
+            tags = listOf("旅行", "海边"),
+            people = listOf(Person(name = "小明")),
+            attachments = listOf(
+                Attachment(kind = Attachment.Kind.PHOTO, path = "photo.jpg"),
+                Attachment(kind = Attachment.Kind.AUDIO, path = "voice.m4a", duration = 12.5)
+            )
+        )
+
+        val json = exporter.export(
+            memories = listOf(memory),
+            options = ExportContentOptions(),
+            filesDir = "/data/user/0/com.recallingmemories/files",
+            exportedAt = exportedAt
+        )
+        val root = JsonParser.parseString(json).asJsonObject
+
+        assertEquals(1, root.get("formatVersion").asInt)
+        assertEquals(1, root.get("stats").asJsonObject.get("memoryCount").asInt)
+        assertEquals("小明", root.getAsJsonArray("people")[0].asJsonObject.get("name").asString)
+        assertEquals("旅行", root.getAsJsonArray("tags")[0].asJsonObject.get("name").asString)
+
+        val item = root.getAsJsonArray("memories")[0].asJsonObject
+        assertEquals("海边的\"一天\"\n很安静", item.get("text").asString)
+        assertEquals("青岛 · 栈桥", item.get("location").asJsonObject.get("name").asString)
+        assertEquals("小明", item.getAsJsonArray("people")[0].asJsonObject.get("name").asString)
+        val attachments = item.getAsJsonArray("attachments")
+        assertEquals(2, attachments.size())
+        assertEquals("photo", attachments[0].asJsonObject.get("kind").asString)
+        assertEquals("Attachments/photo.jpg", attachments[0].asJsonObject.get("relativePath").asString)
+        assertEquals("audio", attachments[1].asJsonObject.get("kind").asString)
+        assertEquals("Attachments/voice.m4a", attachments[1].asJsonObject.get("relativePath").asString)
+        assertEquals(12.5, attachments[1].asJsonObject.get("durationSeconds").asDouble, 0.0001)
+    }
+
+    @Test
+    fun respectsExportContentOptionsAcrossAllFields() {
+        val memory = Memory(
+            text = "一条记忆",
+            createdAt = Date(1_700_000_000_000L),
+            locationName = "南京",
+            latitude = 32.0,
+            longitude = 118.7,
+            tags = listOf("生活"),
+            people = listOf(Person(name = "小红")),
+            attachments = listOf(
+                Attachment(kind = Attachment.Kind.PHOTO, path = "p.jpg"),
+                Attachment(kind = Attachment.Kind.AUDIO, path = "a.m4a")
+            )
+        )
+
+        val json = exporter.export(
+            memories = listOf(memory),
+            options = ExportContentOptions(
+                includePhotos = false,
+                includeAudio = false,
+                includeLocation = false,
+                includePeople = false
+            )
+        )
+        val root = JsonParser.parseString(json).asJsonObject
+        val item = root.getAsJsonArray("memories")[0].asJsonObject
+
+        assertTrue(root.get("stats").asJsonObject.get("photoCount").asInt == 0)
+        assertTrue(root.get("stats").asJsonObject.get("audioCount").asInt == 0)
+        assertTrue(root.getAsJsonArray("people").size() == 0)
+        assertTrue(item.get("location").isJsonNull)
+        assertTrue(item.getAsJsonArray("people").size() == 0)
+        assertTrue(item.getAsJsonArray("attachments").size() == 0)
+        assertFalse(root.get("options").asJsonObject.get("includePhotos").asBoolean)
+        assertEquals(1, item.getAsJsonArray("tags").size())
+    }
+
+    @Test
+    fun thousandTextMemoriesExportCompletesWithoutLosingData() {
+        val base = 1_700_000_000_000L
+        val memories = (0 until 1000).map { index ->
+            Memory(
+                text = "第 $index 条记忆：今天也认真记录了生活。",
+                createdAt = Date(base + index * 60_000L),
+                tags = listOf("批量")
+            )
+        }
+
+        val json = exporter.export(memories = memories, exportedAt = Date(base))
+        val root = JsonParser.parseString(json).asJsonObject
+
+        assertEquals(1000, root.get("stats").asJsonObject.get("memoryCount").asInt)
+        assertEquals(1000, root.getAsJsonArray("memories").size())
+        assertTrue(json.length < 2_000_000)
+    }
+
+    @Test
+    fun markdownExporterRespectsOptionsAndListsAttachmentCounts() {
+        val markdownExporter = MarkdownExporter()
+        val memory = Memory(
+            text = "今天去了公园",
+            createdAt = Date(1_700_000_000_000L),
+            locationName = "玄武湖",
+            people = listOf(Person(name = "小明")),
+            attachments = listOf(
+                Attachment(kind = Attachment.Kind.PHOTO, path = "1.jpg"),
+                Attachment(kind = Attachment.Kind.AUDIO, path = "2.m4a")
+            )
+        )
+
+        val full = markdownExporter.export(listOf(memory), ExportContentOptions())
+        assertTrue(full.contains("玄武湖"))
+        assertTrue(full.contains("小明"))
+        assertTrue(full.contains("照片：1 张"))
+        assertTrue(full.contains("语音：1 段"))
+
+        val minimal = markdownExporter.export(
+            listOf(memory),
+            ExportContentOptions(
+                includePhotos = false,
+                includeAudio = false,
+                includeLocation = false,
+                includePeople = false
+            )
+        )
+        assertFalse(minimal.contains("玄武湖"))
+        assertFalse(minimal.contains("小明"))
+        assertFalse(minimal.contains("照片："))
+        assertFalse(minimal.contains("语音："))
+        assertTrue(minimal.contains("今天去了公园"))
+    }
+}

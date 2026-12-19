@@ -1,6 +1,8 @@
 package com.recallingmemories.service
 
+import com.recallingmemories.domain.model.ExportContentOptions
 import com.recallingmemories.domain.model.Memory
+import com.recallingmemories.domain.usecase.ExportPolicy
 import java.text.SimpleDateFormat
 import java.util.Locale
 import javax.inject.Inject
@@ -8,12 +10,19 @@ import javax.inject.Singleton
 
 @Singleton
 class MarkdownExporter @Inject constructor() {
-    fun export(memories: List<Memory>): String {
+    fun export(
+        memories: List<Memory>,
+        options: ExportContentOptions = ExportContentOptions()
+    ): String {
+        val prepared = ExportPolicy.applyOptions(memories, options)
         val sb = StringBuilder()
         sb.appendLine("# 拾忆记忆导出")
         sb.appendLine()
+        sb.appendLine("> 导出时间：${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(java.util.Date())}")
+        sb.appendLine("> 共 ${prepared.size} 条记忆")
+        sb.appendLine()
 
-        val grouped = memories.groupBy { memory ->
+        val grouped = prepared.groupBy { memory ->
             SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(memory.createdAt)
         }
 
@@ -44,8 +53,17 @@ class MarkdownExporter @Inject constructor() {
                     sb.appendLine("- 标签：${memory.tags.joinToString("、")}")
                 }
 
+                val photoCount = ExportPolicy.visualAttachments(memory).size
+                if (photoCount > 0) {
+                    sb.appendLine("- 照片：$photoCount 张")
+                }
+                val audioCount = ExportPolicy.audioAttachments(memory).size
+                if (audioCount > 0) {
+                    sb.appendLine("- 语音：$audioCount 段")
+                }
+
                 memory.moodTag?.let {
-                    sb.appendLine("- $it")
+                    sb.appendLine("- 心情：$it")
                 }
 
                 sb.appendLine()

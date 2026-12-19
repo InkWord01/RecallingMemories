@@ -3,6 +3,7 @@ package com.recallingmemories.ui.share
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -76,12 +77,12 @@ import com.recallingmemories.domain.model.ShareCardAspect
 import com.recallingmemories.domain.model.ShareCardOptions
 import com.recallingmemories.domain.model.ShareDateStyle
 import com.recallingmemories.domain.usecase.ShareCardPolicy
+import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.service.ShareCardRenderer
 import com.recallingmemories.service.ShareSheetHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -404,8 +405,15 @@ fun ShareComposerScreen(
                                         )
                                     }
                             ) {
+                                val imageModel = remember(imagePath) {
+                                    if (imagePath.startsWith("content://")) {
+                                        Uri.parse(imagePath)
+                                    } else {
+                                        AttachmentStore.resolveFile(imagePath)
+                                    }
+                                }
                                 AsyncImage(
-                                    model = File(imagePath),
+                                    model = imageModel,
                                     contentDescription = "封面照片 ${index + 1}",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
