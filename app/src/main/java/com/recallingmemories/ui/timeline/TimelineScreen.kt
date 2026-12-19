@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -32,6 +33,7 @@ import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,9 +83,11 @@ fun TimelineScreen(
 ) {
     val groupedMemories by viewModel.groupedMemories.collectAsState()
     val stats by viewModel.stats.collectAsState()
+    val insights by viewModel.insights.collectAsState()
     val allMemories by viewModel.allMemories.collectAsState()
     val selectedYear by viewModel.selectedYear.collectAsState()
     val selectedMonth by viewModel.selectedMonth.collectAsState()
+    val selectedDay by viewModel.selectedDay.collectAsState()
     val selectedMemory by viewModel.selectedMemory.collectAsState()
     var showMoreMenu by remember { mutableStateOf(false) }
     // 待删除确认的记忆 id（来自详情 sheet 的删除按钮）。
@@ -101,9 +106,27 @@ fun TimelineScreen(
             c.get(Calendar.YEAR) to (c.get(Calendar.MONTH) + 1)
         }
     }
+    val monthEmpty = stats.monthCount == 0
+    val filteredDay = selectedDay
+    val dayMemories = remember(allMemories, selectedYear, selectedMonth, selectedDay) {
+        val day = selectedDay ?: return@remember emptyList()
+        allMemories.filter { memory ->
+            val c = Calendar.getInstance().apply { time = memory.createdAt }
+            c.get(Calendar.YEAR) == selectedYear &&
+                c.get(Calendar.MONTH) + 1 == selectedMonth &&
+                c.get(Calendar.DAY_OF_MONTH) == day
+        }.sortedByDescending { it.createdAt }
+    }
 
     LaunchedEffect(selectedYear, selectedMonth) {
-        if (groupedMemories.isNotEmpty()) listState.scrollToItem(0)
+        if (allMemories.isNotEmpty()) listState.scrollToItem(0)
+    }
+
+    // 点击日历某天后自动滚到筛选条，立刻看到当天记录。
+    LaunchedEffect(selectedDay) {
+        if (selectedDay != null && stats.monthCount > 0) {
+            listState.animateScrollToItem(3)
+        }
     }
 
     Column(
@@ -217,51 +240,190 @@ fun TimelineScreen(
                 }
             )
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            if (groupedMemories.isEmpty()) {
-                val jumpTarget = latestMonth?.takeIf { (year, month) ->
-                    year != selectedYear || month != selectedMonth
-                }
+            if (allMemories.isEmpty()) {
                 EmptyStateView(
                     icon = Icons.Default.Edit,
                     title = if (isCurrentMonth) "本月还没有记忆" else "${selectedMonth}月还没有记忆",
                     message = "把第一个想法、第一张照片、第一个地点留下来。",
                     primaryActionLabel = "记录第一条",
                     onPrimaryAction = onRecordClick,
-                    secondaryActionLabel = jumpTarget?.let { (year, month) -> "查看最近记录 · ${year}年${month}月" },
-                    onSecondaryAction = jumpTarget?.let { (year, month) ->
-                        { viewModel.setMonth(year, month) }
-                    },
                     modifier = Modifier.weight(1f)
                 )
             } else {
-                // 时间线
+                // 洞察（日历热力 / 情绪趋势 / 活跃统计）+ 时间线统一滚动，避免头重脚轻。
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
-                    groupedMemories.forEach { group ->
-                        item(key = "header-${group.title}") {
-                            TimelineGroupHeader(
-                                title = group.title,
-                                count = group.items.size
+                    if (monthEmpty) {
+                        // 本月无记录：直接给出引导空状态，再展示年度活跃热力，避免多张空卡片堆叠。
+                        val jumpTarget = latestMonth?.takeIf { (year, month) ->
+                            year != selectedYear || month != selectedMonth
+                        }
+                        item(key = "month-empty") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(AppRadius.largeCard),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                                    contentColor = MaterialTheme.colorScheme.primary
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(64.dp)
+                                            .padding(16.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(14.dp))
+                                Text(
+                                    text = if (isCurrentMonth) "本月还没有记忆" else "${selectedMonth}月还没有记忆",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "把第一个想法、第一张照片、第一个地点留下来。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.height(16.dp))
+                                Button(onClick = onRecordClick) {
+                                    Text("记录第一条")
+                                }
+                                if (jumpTarget != null) {
+                                    TextButton(onClick = { viewModel.setMonth(jumpTarget.first, jumpTarget.second) }) {
+                                        Text("查看最近记录 · ${jumpTarget.first}年${jumpTarget.second}月")
+                                    }
+                                }
+                            }
+                        }
+                        item(key = "activity") {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            ActivityHeatmapCard(
+                                year = selectedYear,
+                                yearDayCounts = insights.yearDayCounts,
+                                currentStreak = insights.currentStreak,
+                                longestStreak = insights.longestStreak,
+                                yearActiveDays = insights.yearActiveDays,
+                                yearTotal = insights.yearTotal
+                            )
+                        }
+                    } else {
+                        item(key = "calendar") {
+                            MonthCalendarCard(
+                                year = selectedYear,
+                                month = selectedMonth,
+                                dayCounts = insights.dayCounts,
+                                selectedDay = filteredDay,
+                                onDayClick = { day -> viewModel.selectDay(day) }
                             )
                         }
 
-                        items(
-                            items = group.items,
-                            key = { it.id.toString() }
-                        ) { memory ->
-                            TimelineRecordCard(
-                                memory = memory,
-                                onClick = { viewModel.selectMemory(memory) }
+                        item(key = "mood") {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            MoodTrendCard(
+                                monthSeries = insights.monthMood,
+                                weekSeries = insights.weekMood,
+                                onPointClick = { point ->
+                                    val target = allMemories.firstOrNull { it.id.toString() == point.memoryId }
+                                    if (target != null) {
+                                        viewModel.selectMemory(target)
+                                    } else {
+                                        Toast.makeText(context, "对应记录已不存在，可能已被删除", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
                             )
+                        }
+
+                        item(key = "activity") {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            ActivityHeatmapCard(
+                                year = selectedYear,
+                                yearDayCounts = insights.yearDayCounts,
+                                currentStreak = insights.currentStreak,
+                                longestStreak = insights.longestStreak,
+                                yearActiveDays = insights.yearActiveDays,
+                                yearTotal = insights.yearTotal
+                            )
+                        }
+
+                        if (filteredDay != null) {
+                            item(key = "day-filter") {
+                                Spacer(modifier = Modifier.height(16.dp))
+                                DayFilterBanner(
+                                    month = selectedMonth,
+                                    day = filteredDay,
+                                    count = dayMemories.size,
+                                    onClear = { viewModel.clearDayFilter() }
+                                )
+                            }
+
+                            item(key = "day-header") {
+                                TimelineGroupHeader(
+                                    title = "${selectedMonth}月${filteredDay}日",
+                                    count = dayMemories.size
+                                )
+                            }
+                            if (dayMemories.isEmpty()) {
+                                item(key = "day-empty") {
+                                    Text(
+                                        text = "这一天已经没有记录了，点击上方「查看整月」返回。",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(vertical = 16.dp)
+                                    )
+                                }
+                            } else {
+                                items(
+                                    items = dayMemories,
+                                    key = { "day-${it.id}" }
+                                ) { memory ->
+                                    TimelineRecordCard(
+                                        memory = memory,
+                                        onClick = { viewModel.selectMemory(memory) }
+                                    )
+                                }
+                            }
+                        } else {
+                            groupedMemories.forEach { group ->
+                                item(key = "header-${group.title}") {
+                                    TimelineGroupHeader(
+                                        title = group.title,
+                                        count = group.items.size
+                                    )
+                                }
+
+                                items(
+                                    items = group.items,
+                                    key = { it.id.toString() }
+                                ) { memory ->
+                                    TimelineRecordCard(
+                                        memory = memory,
+                                        onClick = { viewModel.selectMemory(memory) }
+                                    )
+                                }
+                            }
                         }
                     }
 
-                    item {
+                    item(key = "bottom-spacer") {
                         Spacer(modifier = Modifier.height(16.dp))
                     }
                 }
@@ -307,6 +469,42 @@ fun TimelineScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun DayFilterBanner(
+    month: Int,
+    day: Int,
+    count: Int,
+    onClear: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(AppRadius.card),
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+        contentColor = MaterialTheme.colorScheme.primary
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "仅看 ${month}月${day}日 · ${count} 条记录",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = onClear) {
+                Text(
+                    text = "查看整月",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
     }
 }
 

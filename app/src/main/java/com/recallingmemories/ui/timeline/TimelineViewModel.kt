@@ -7,6 +7,8 @@ import com.recallingmemories.domain.mapper.MemoryMapper
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.usecase.MemoryGroup
 import com.recallingmemories.domain.usecase.TimelineGroupingUseCase
+import com.recallingmemories.domain.usecase.TimelineInsights
+import com.recallingmemories.domain.usecase.TimelineInsightsCalculator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -18,7 +20,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Calendar
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import javax.inject.Inject
 
 data class TimelineStats(
@@ -39,11 +43,18 @@ class TimelineViewModel @Inject constructor(
     private val _stats = MutableStateFlow(TimelineStats())
     val stats: StateFlow<TimelineStats> = _stats.asStateFlow()
 
-    private val _selectedYear = MutableStateFlow(Calendar.getInstance().get(Calendar.YEAR))
+    private val _insights = MutableStateFlow(TimelineInsights())
+    val insights: StateFlow<TimelineInsights> = _insights.asStateFlow()
+
+    private val _selectedYear = MutableStateFlow(LocalDate.now().year)
     val selectedYear: StateFlow<Int> = _selectedYear.asStateFlow()
 
-    private val _selectedMonth = MutableStateFlow(Calendar.getInstance().get(Calendar.MONTH) + 1)
+    private val _selectedMonth = MutableStateFlow(LocalDate.now().monthValue)
     val selectedMonth: StateFlow<Int> = _selectedMonth.asStateFlow()
+
+    /** 日历热力点击某天后筛选的日期（1..31），null 表示查看整月。 */
+    private val _selectedDay = MutableStateFlow<Int?>(null)
+    val selectedDay: StateFlow<Int?> = _selectedDay.asStateFlow()
 
     private val _allMemories = MutableStateFlow<List<Memory>>(emptyList())
     val allMemories: StateFlow<List<Memory>> = _allMemories.asStateFlow()
@@ -72,7 +83,22 @@ class TimelineViewModel @Inject constructor(
     fun setMonth(year: Int, month: Int) {
         _selectedYear.value = year
         _selectedMonth.value = month
+        _selectedDay.value = null
         filterMemories()
+    }
+
+    /** 点击日历中的某天：再次点击同一天取消筛选。 */
+    fun selectDay(day: Int) {
+        _selectedDay.value = if (_selectedDay.value == day) null else day
+        filterMemories()
+    }
+
+    /** 清除按天筛选，恢复整月时间线。 */
+    fun clearDayFilter() {
+        if (_selectedDay.value != null) {
+            _selectedDay.value = null
+            filterMemories()
+        }
     }
 
     /** 选中/清除详情 sheet 的记忆。传 null 关闭 sheet。 */
@@ -91,36 +117,51 @@ class TimelineViewModel @Inject constructor(
     private fun filterMemories() {
         val year = _selectedYear.value
         val month = _selectedMonth.value
+        val selectedDay = _selectedDay.value
         val snapshot = _allMemories.value
         filterJob?.cancel()
         filterJob = viewModelScope.launch {
-            // 过滤、统计与分组可能遍历大量记忆，放到 Default 线程避免阻塞主线程。
+            // 过滤、统计、洞察与分组可能遍历大量记忆，放到 Default 线程避免阻塞主线程。
             val result = withContext(Dispatchers.Default) {
-                val calendar = Calendar.getInstance()
-                val filtered = snapshot.filter { memory ->
-                    calendar.time = memory.createdAt
-                    calendar.get(Calendar.YEAR) == year && (calendar.get(Calendar.MONTH) + 1) == month
+                val monthMemories = snapshot.filter { memory ->
+                    val date = memory.createdLocalDate()
+                    date.year == year && date.monthValue == month
                 }
-                val activeDays = filtered.map { memory ->
-                    calendar.time = memory.createdAt
-                    Triple(
-                        calendar.get(Calendar.YEAR),
-                        calendar.get(Calendar.DAY_OF_YEAR),
-                        calendar.get(Calendar.MONTH)
-                    )
-                }.distinct().size
+                val activeDays = monthMemories
+                    .map { it.createdLocalDate().toEpochDay() }
+                    .distinct()
+                    .size
                 val stats = TimelineStats(
-                    monthCount = filtered.size,
+                    monthCount = monthMemories.size,
                     activeDays = activeDays,
-                    tagCount = filtered.flatMap { it.tags }.distinct().size
+                    tagCount = monthMemories.flatMap { it.tags }.distinct().size
                 )
-                timelineGroupingUseCase(filtered) to stats
+                val visible = if (selectedDay == null) {
+                    monthMemories
+                } else {
+                    monthMemories.filter { it.createdLocalDate().dayOfMonth == selectedDay }
+                }
+                val insights = TimelineInsightsCalculator.calculate(
+                    memories = snapshot,
+                    year = year,
+                    month = month,
+                    today = LocalDate.now()
+                )
+                Triple(timelineGroupingUseCase(visible), stats, insights)
             }
-            // 用户快速连续翻月时丢弃过期结果，避免显示错误月份的内容。
-            if (_selectedYear.value == year && _selectedMonth.value == month) {
+            // 用户快速连续翻月/切日时丢弃过期结果，避免显示错误月份或日期的内容。
+            if (_selectedYear.value == year &&
+                _selectedMonth.value == month &&
+                _selectedDay.value == selectedDay
+            ) {
+                _selectedDay.value = if (result.second.monthCount == 0) null else selectedDay
                 _groupedMemories.value = result.first
                 _stats.value = result.second
+                _insights.value = result.third
             }
         }
     }
 }
+
+private fun Memory.createdLocalDate(): LocalDate =
+    Instant.ofEpochMilli(createdAt.time).atZone(ZoneId.systemDefault()).toLocalDate()
