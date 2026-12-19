@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import javax.inject.Inject
 
 @HiltAndroidApp
@@ -55,6 +56,8 @@ class App : Application(), Configuration.Provider {
         // 必须先初始化附件目录，后续备份恢复/附件操作才能拿到根目录。
         AttachmentStore.init(this)
         ThemeManager.init(this)
+        // 初始化首次使用日期，供「连续 3 天未记录」补记提醒在没有历史记录时起算。
+        notificationSettingsService.getOrInitFirstUseDate(LocalDate.now())
 
         // 待恢复备份的替换涉及数据库/附件文件复制与校验，放到 IO 线程执行；
         // MainActivity 通过 SplashScreen 等待 restoreCompleted 后再渲染内容，
@@ -92,6 +95,10 @@ class App : Application(), Configuration.Provider {
             // 每周回顾按偏好调度（默认关）。
             if (notificationSettingsService.weeklyDigestEnabled) {
                 workScheduler.scheduleWeeklyDigest()
+            }
+            // 连续多日未记录补记提醒按偏好调度（默认关），与每日提醒共用设定时间。
+            if (notificationSettingsService.catchUpReminderEnabled) {
+                workScheduler.scheduleCatchUpReminder()
             }
         } catch (t: Throwable) {
             Log.e("App", "调度后台任务失败", t)

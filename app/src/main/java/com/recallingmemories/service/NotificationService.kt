@@ -22,9 +22,11 @@ class NotificationService @Inject constructor(
         const val CHANNEL_ID = "on_this_day"
         const val REMINDER_CHANNEL_ID = "daily_reminder"
         const val WEEKLY_CHANNEL_ID = "weekly_digest"
+        const val CATCH_UP_CHANNEL_ID = "catch_up_reminder"
         const val NOTIFICATION_ID = 1001
         const val REMINDER_NOTIFICATION_ID = 1002
         const val WEEKLY_DIGEST_NOTIFICATION_ID = 1003
+        const val CATCH_UP_NOTIFICATION_ID = 1004
         const val ACTION_VIEW_MEMORY = "com.recallingmemories.VIEW_MEMORY"
         const val EXTRA_MEMORY_ID = "memory_id"
     }
@@ -38,6 +40,7 @@ class NotificationService @Inject constructor(
         ensureChannel(CHANNEL_ID, "那年今日", "提醒你查看历史记忆")
         ensureChannel(REMINDER_CHANNEL_ID, "每日记录提醒", "每晚提醒你记录此刻")
         ensureChannel(WEEKLY_CHANNEL_ID, "每周回顾", "每周提醒回顾本周记忆")
+        ensureChannel(CATCH_UP_CHANNEL_ID, "补记提醒", "连续多日未记录时提醒你补记")
     }
 
     private fun ensureChannel(id: String, name: String, description: String) {
@@ -147,7 +150,39 @@ class NotificationService @Inject constructor(
         val notificationManager = context.getSystemService(NotificationManager::class.java)
         notificationManager.notify(WEEKLY_DIGEST_NOTIFICATION_ID, notification)
     }
+    /**
+     * 连续 3 天未记录的补记提醒：点击后打开记录页并带入「今日复盘」模板。
+     * 使用独立通知 id 与渠道，避免覆盖每日提醒。
+     */
+    fun showCatchUpNotification(title: String, body: String) {
+        ensureChannel(CATCH_UP_CHANNEL_ID, "补记提醒", "连续多日未记录时提醒你补记")
+
+        val data = Uri.Builder()
+            .scheme("recallingmemories")
+            .authority("record")
+            .appendQueryParameter("template", com.recallingmemories.domain.model.DailyPromptProvider.TEMPLATE_DAILY_REVIEW)
+            .build()
+        val intent = Intent(Intent.ACTION_VIEW, data, context, MainActivity::class.java)
+        val pendingIntent = PendingIntent.getActivity(
+            context, 3, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, CATCH_UP_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .build()
+
+        val notificationManager = context.getSystemService(NotificationManager::class.java)
+        notificationManager.notify(CATCH_UP_NOTIFICATION_ID, notification)
+    }
 }
+
 
 class NotificationReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {

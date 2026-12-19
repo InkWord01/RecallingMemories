@@ -6,6 +6,8 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.recallingmemories.domain.usecase.ReminderPolicy
+import com.recallingmemories.service.NotificationSettingsService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -13,14 +15,14 @@ import javax.inject.Singleton
 
 @Singleton
 class WorkScheduler @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val notificationSettingsService: NotificationSettingsService
 ) {
     companion object {
         private const val DAILY_CHECK_WORK = "daily_check_work"
         private const val DAILY_REMINDER_WORK = "daily_reminder_work"
         private const val WEEKLY_DIGEST_WORK = "weekly_digest_work"
-        /** 每日记录提醒的触发小时（21 点）。 */
-        private const val REMINDER_HOUR = 21
+        private const val CATCH_UP_REMINDER_WORK = "catch_up_reminder_work"
     }
 
     fun scheduleDailyCheck() {
@@ -47,11 +49,18 @@ class WorkScheduler @Inject constructor(
     }
 
     /**
-     * 调度每日记录提醒（约 21 点）。PeriodicWork 最短 15 分钟、不保证精确时刻，
-     * 这里把首次延迟到下一个 21 点，之后每 24 小时一次，近似即可。
+     * 调度每日记录提醒：按用户自定义的时/分计算下次触发延迟。
+     * PeriodicWork 最短 15 分钟、不保证精确时刻；使用 CANCEL_AND_REENQUEUE
+     * 确保修改时间后立即按新时间重排，重启/下次启动也按持久化时间恢复。
      */
     fun scheduleDailyReminder() {
-        val initialDelay = millisUntilNextHour(REMINDER_HOUR)
+        val hour = notificationSettingsService.dailyReminderHour
+        val minute = notificationSettingsService.dailyReminderMinute
+        val initialDelay = ReminderPolicy.millisUntilNext(
+            nowMillis = System.currentTimeMillis(),
+            hour = hour,
+            minute = minute
+        )
 
         val reminderWork = PeriodicWorkRequestBuilder<DailyReminderWorker>(
             1, TimeUnit.DAYS
@@ -61,13 +70,39 @@ class WorkScheduler @Inject constructor(
 
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             DAILY_REMINDER_WORK,
-            ExistingPeriodicWorkPolicy.KEEP,
+            ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
             reminderWork
         )
     }
 
     fun cancelDailyReminder() {
         WorkManager.getInstance(context).cancelUniqueWork(DAILY_REMINDER_WORK)
+    }
+
+    /**
+     * 调度连续未记录补记提醒：每天在每日提醒设定时间检查一次，
+     * 是否真正发送由 CatchUpReminderWorker 根据最近记录日期与当日去重决定。
+     */
+    fun scheduleCatchUpReminder() {
+        val initialDelay = ReminderPolicy.millisUntilNext(
+            nowMillis = System.currentTimeMillis(),
+            hour = notificationSettingsService.dailyReminderHour,
+            minute = notificationSettingsService.dailyReminderMinute
+        )
+        val catchUpWork = PeriodicWorkRequestBuilder<CatchUpReminderWorker>(
+            1, TimeUnit.DAYS
+        )
+            .setInitialDelay(initialDelay, TimeUnit.MILLISECONDS)
+            .build()
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            CATCH_UP_REMINDER_WORK,
+            ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
+            catchUpWork
+        )
+    }
+
+    fun cancelCatchUpReminder() {
+        WorkManager.getInstance(context).cancelUniqueWork(CATCH_UP_REMINDER_WORK)
     }
 
     /**
@@ -105,21 +140,6 @@ class WorkScheduler @Inject constructor(
             set(java.util.Calendar.MILLISECOND, 0)
             if (timeInMillis <= now.timeInMillis) {
                 add(java.util.Calendar.WEEK_OF_YEAR, 1)
-            }
-        }
-        return target.timeInMillis - now.timeInMillis
-    }
-
-    /** 计算距离下一个 [hour] 点的毫秒数（若已过则到次日该点）。 */
-    private fun millisUntilNextHour(hour: Int): Long {
-        val now = java.util.Calendar.getInstance()
-        val target = (now.clone() as java.util.Calendar).apply {
-            set(java.util.Calendar.HOUR_OF_DAY, hour)
-            set(java.util.Calendar.MINUTE, 0)
-            set(java.util.Calendar.SECOND, 0)
-            set(java.util.Calendar.MILLISECOND, 0)
-            if (timeInMillis <= now.timeInMillis) {
-                add(java.util.Calendar.DAY_OF_MONTH, 1)
             }
         }
         return target.timeInMillis - now.timeInMillis
