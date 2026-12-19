@@ -1,8 +1,7 @@
 package com.recallingmemories.domain.usecase
 
-import com.recallingmemories.data.model.MemoryEntity
 import com.recallingmemories.domain.model.Memory
-import com.recallingmemories.domain.model.Person
+import com.recallingmemories.domain.model.SearchSortOrder
 import javax.inject.Inject
 
 class SearchMemoriesUseCase @Inject constructor() {
@@ -11,14 +10,21 @@ class SearchMemoriesUseCase @Inject constructor() {
         keyword: String = "",
         personIds: Set<String> = emptySet(),
         moodTag: String? = null,
+        moodTags: Set<String> = emptySet(),
         locationName: String? = null,
         requireAttachments: Boolean = false,
         requireLocation: Boolean = false,
-        dateRange: ClosedRange<Long>? = null
+        dateRange: ClosedRange<Long>? = null,
+        sortOrder: SearchSortOrder = SearchSortOrder.RELEVANCE
     ): List<Memory> {
         val tokens = keyword.split("\\s+".toRegex()).filter { it.isNotBlank() }
+        val selectedMoods = buildSet {
+            moodTag?.takeIf { it.isNotBlank() }?.let { add(it) }
+            addAll(moodTags.filter { it.isNotBlank() })
+        }
 
-        return memories.filter { memory ->
+        // 同维度内 OR（多个心情/多个人物任一命中），不同维度之间 AND（逐项过滤）。
+        val filtered = memories.filter { memory ->
             if (tokens.isNotEmpty()) {
                 val haystack = buildString {
                     append(memory.text)
@@ -32,10 +38,10 @@ class SearchMemoriesUseCase @Inject constructor() {
 
             if (personIds.isNotEmpty()) {
                 val memoryPeopleIds = memory.people.map { it.id.toString() }.toSet()
-                if (!personIds.all { memoryPeopleIds.contains(it) }) return@filter false
+                if (personIds.none { it in memoryPeopleIds }) return@filter false
             }
 
-            moodTag?.let { if (memory.moodTag != it) return@filter false }
+            if (selectedMoods.isNotEmpty() && memory.moodTag !in selectedMoods) return@filter false
             locationName?.let { if (memory.locationName != it) return@filter false }
 
             if (requireAttachments && memory.attachments.isEmpty()) return@filter false
@@ -47,7 +53,20 @@ class SearchMemoriesUseCase @Inject constructor() {
             }
 
             true
-        }.sortedByDescending { it.score(tokens) }
+        }
+
+        return when (sortOrder) {
+            SearchSortOrder.RELEVANCE -> filtered.sortedWith(
+                compareByDescending<Memory> { it.score(tokens) }
+                    .thenByDescending { it.createdAt.time }
+            )
+            SearchSortOrder.NEWEST -> filtered.sortedByDescending { it.createdAt.time }
+            SearchSortOrder.OLDEST -> filtered.sortedBy { it.createdAt.time }
+            SearchSortOrder.MOST_ATTACHMENTS -> filtered.sortedWith(
+                compareByDescending<Memory> { it.attachments.size }
+                    .thenByDescending { it.createdAt.time }
+            )
+        }
     }
 
     private fun Memory.score(tokens: List<String>): Int {

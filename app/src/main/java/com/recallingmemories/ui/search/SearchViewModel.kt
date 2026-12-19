@@ -6,7 +6,13 @@ import com.recallingmemories.data.repository.MemoryRepository
 import com.recallingmemories.domain.mapper.MemoryMapper
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.model.Person
+import com.recallingmemories.domain.model.SavedSearch
+import com.recallingmemories.domain.model.SearchDatePreset
+import com.recallingmemories.domain.model.SearchFilters
+import com.recallingmemories.domain.model.SearchSortOrder
+import com.recallingmemories.domain.usecase.SearchHistoryPolicy
 import com.recallingmemories.domain.usecase.SearchMemoriesUseCase
+import com.recallingmemories.service.SearchPreferencesService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,36 +25,11 @@ import kotlinx.coroutines.withContext
 import java.util.Calendar
 import javax.inject.Inject
 
-enum class SearchDatePreset(val label: String) {
-    ALL("全部时间"),
-    LAST_7_DAYS("近 7 天"),
-    LAST_30_DAYS("近 30 天"),
-    THIS_YEAR("今年")
-}
-
-data class SearchFilters(
-    val moodTag: String? = null,
-    val personId: String? = null,
-    val requireAttachments: Boolean = false,
-    val requireLocation: Boolean = false,
-    val datePreset: SearchDatePreset = SearchDatePreset.ALL
-) {
-    val activeCount: Int
-        get() = listOf(
-            moodTag != null,
-            personId != null,
-            requireAttachments,
-            requireLocation,
-            datePreset != SearchDatePreset.ALL
-        ).count { it }
-
-    val isActive: Boolean get() = activeCount > 0
-}
-
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     private val memoryRepository: MemoryRepository,
-    private val searchMemoriesUseCase: SearchMemoriesUseCase
+    private val searchMemoriesUseCase: SearchMemoriesUseCase,
+    private val searchPreferencesService: SearchPreferencesService
 ) : ViewModel() {
 
     private val _results = MutableStateFlow<List<Memory>>(emptyList())
@@ -58,8 +39,18 @@ class SearchViewModel @Inject constructor(
     private val _hasSearched = MutableStateFlow(false)
     val hasSearched: StateFlow<Boolean> = _hasSearched.asStateFlow()
 
+    /** 搜索框关键词放在 ViewModel，便于一键复用历史/我的搜索并回填输入框。 */
+    private val _keyword = MutableStateFlow("")
+    val keyword: StateFlow<String> = _keyword.asStateFlow()
+
     private val _filters = MutableStateFlow(SearchFilters())
     val filters: StateFlow<SearchFilters> = _filters.asStateFlow()
+
+    private val _sortOrder = MutableStateFlow(SearchSortOrder.NEWEST)
+    val sortOrder: StateFlow<SearchSortOrder> = _sortOrder.asStateFlow()
+
+    val history: StateFlow<List<String>> = searchPreferencesService.history
+    val savedSearches: StateFlow<List<SavedSearch>> = searchPreferencesService.savedSearches
 
     /** 从全部记忆中提取的可选心情，避免用户看到空筛选项。 */
     private val _moodOptions = MutableStateFlow<List<String>>(emptyList())
@@ -70,7 +61,6 @@ class SearchViewModel @Inject constructor(
     val peopleOptions: StateFlow<List<Person>> = _peopleOptions.asStateFlow()
 
     private var allMemories: List<Memory> = emptyList()
-    private var currentKeyword: String = ""
     private var searchJob: Job? = null
 
     init {
@@ -92,26 +82,41 @@ class SearchViewModel @Inject constructor(
         }
     }
 
-    /**
-     * 带防抖的关键词搜索：输入停止 300ms 后才真正过滤，避免每个按键都做全量计算。
-     */
+    /** 输入关键词：带防抖执行搜索，避免每个按键都做全量计算。 */
     fun search(keyword: String) {
-        currentKeyword = keyword
+        _keyword.value = keyword
         if (!hasActiveQuery()) {
-            searchJob?.cancel()
-            _results.value = emptyList()
-            _hasSearched.value = false
+            clearSearchResults()
             return
         }
         scheduleSearch(debounceMs = 300)
     }
 
+    /** 提交搜索（键盘搜索键）：立即执行并把关键词记入最近搜索。 */
+    fun submitSearch() {
+        recordCurrentKeyword()
+        if (!hasActiveQuery()) {
+            clearSearchResults()
+            return
+        }
+        scheduleSearch(debounceMs = 0)
+    }
+
+    fun recordCurrentKeyword() {
+        val keyword = SearchHistoryPolicy.normalize(_keyword.value)
+        if (keyword.isNotBlank()) searchPreferencesService.addHistory(keyword)
+    }
+
     fun toggleMood(mood: String) {
-        updateFilters(_filters.value.copy(moodTag = if (_filters.value.moodTag == mood) null else mood))
+        val current = _filters.value.moodTags
+        val next = if (mood in current) current - mood else current + mood
+        updateFilters(_filters.value.copy(moodTags = next))
     }
 
     fun togglePerson(personId: String) {
-        updateFilters(_filters.value.copy(personId = if (_filters.value.personId == personId) null else personId))
+        val current = _filters.value.personIds
+        val next = if (personId in current) current - personId else current + personId
+        updateFilters(_filters.value.copy(personIds = next))
     }
 
     fun toggleDatePreset(preset: SearchDatePreset) {
@@ -135,39 +140,109 @@ class SearchViewModel @Inject constructor(
         updateFilters(SearchFilters())
     }
 
+    fun clearAllConditions() {
+        _keyword.value = ""
+        _filters.value = SearchFilters()
+        clearSearchResults()
+    }
+
+    /** 切换排序：立即按当前结果重排，不经过输入防抖延迟。 */
+    fun setSortOrder(order: SearchSortOrder) {
+        if (_sortOrder.value == order) return
+        _sortOrder.value = order
+        if (hasActiveQuery()) scheduleSearch(debounceMs = 0)
+    }
+
+    fun applyRecentKeyword(keyword: String) {
+        val normalized = SearchHistoryPolicy.normalize(keyword)
+        if (normalized.isBlank()) return
+        _keyword.value = normalized
+        searchPreferencesService.addHistory(normalized)
+        if (hasActiveQuery()) scheduleSearch(debounceMs = 0)
+    }
+
+    fun removeHistory(keyword: String) {
+        searchPreferencesService.removeHistory(keyword)
+    }
+
+    fun clearHistory() {
+        searchPreferencesService.clearHistory()
+    }
+
+    fun applySavedSearch(saved: SavedSearch) {
+        _keyword.value = saved.keyword
+        _filters.value = saved.filters
+        _sortOrder.value = saved.sortOrder
+        if (saved.keyword.isNotBlank()) searchPreferencesService.addHistory(saved.keyword)
+        if (!hasActiveQuery()) {
+            clearSearchResults()
+            return
+        }
+        scheduleSearch(debounceMs = 0)
+    }
+
+    fun saveCurrentSearch(name: String, onResult: (Boolean) -> Unit = {}) {
+        val saved = searchPreferencesService.saveSearch(
+            name = name,
+            keyword = _keyword.value,
+            filters = _filters.value,
+            sortOrder = _sortOrder.value
+        )
+        if (saved != null && saved.keyword.isNotBlank()) {
+            searchPreferencesService.addHistory(saved.keyword)
+        }
+        onResult(saved != null)
+    }
+
+    fun deleteSavedSearch(id: String) {
+        searchPreferencesService.deleteSavedSearch(id)
+    }
+
     private fun updateFilters(filters: SearchFilters) {
         _filters.value = filters
         if (!hasActiveQuery()) {
-            searchJob?.cancel()
-            _results.value = emptyList()
-            _hasSearched.value = false
+            clearSearchResults()
             return
         }
         scheduleSearch(debounceMs = 120)
     }
 
+    private fun clearSearchResults() {
+        searchJob?.cancel()
+        _results.value = emptyList()
+        _hasSearched.value = false
+    }
+
     private fun hasActiveQuery(): Boolean =
-        currentKeyword.isNotBlank() || _filters.value.isActive
+        _keyword.value.isNotBlank() || _filters.value.isActive
 
     private fun scheduleSearch(debounceMs: Long) {
         searchJob?.cancel()
-        val keywordSnapshot = currentKeyword.trim()
+        val keywordSnapshot = _keyword.value.trim()
         val filtersSnapshot = _filters.value
+        val sortSnapshot = _sortOrder.value
         searchJob = viewModelScope.launch {
             if (debounceMs > 0) delay(debounceMs)
             val matched = withContext(Dispatchers.Default) {
                 searchMemoriesUseCase(
                     memories = allMemories,
                     keyword = keywordSnapshot,
-                    personIds = setOfNotNull(filtersSnapshot.personId),
-                    moodTag = filtersSnapshot.moodTag,
+                    personIds = filtersSnapshot.personIds,
+                    moodTags = filtersSnapshot.moodTags,
                     requireAttachments = filtersSnapshot.requireAttachments,
                     requireLocation = filtersSnapshot.requireLocation,
-                    dateRange = dateRangeFor(filtersSnapshot.datePreset)
+                    dateRange = dateRangeFor(filtersSnapshot.datePreset),
+                    sortOrder = sortSnapshot
                 )
             }
-            _results.value = matched
-            _hasSearched.value = true
+            // 条件在计算期间被修改时丢弃过期结果，避免短暂显示旧筛选的结果。
+            if (_keyword.value.trim() == keywordSnapshot &&
+                _filters.value == filtersSnapshot &&
+                _sortOrder.value == sortSnapshot
+            ) {
+                _results.value = matched
+                _hasSearched.value = true
+            }
         }
     }
 

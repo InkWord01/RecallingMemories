@@ -3,6 +3,7 @@ package com.recallingmemories.domain.usecase
 import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.model.Person
+import com.recallingmemories.domain.model.SearchSortOrder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -60,6 +61,77 @@ class SearchMemoriesUseCaseTest {
             requireLocation = true
         )
         assertEquals(listOf(withPhoto.id), results.map { it.id })
+    }
+
+    @Test
+    fun multiMoodUsesOrAndPersonMoodCrossDimensionUsesAnd() {
+        val xiaoming = Person(id = UUID.randomUUID(), name = "小明")
+        val xiaohong = Person(id = UUID.randomUUID(), name = "小红")
+        val calmWithMing = Memory(text = "a", moodTag = "平静", people = listOf(xiaoming))
+        val excitedWithHong = Memory(text = "b", moodTag = "激动", people = listOf(xiaohong))
+        val sadWithMing = Memory(text = "c", moodTag = "怅然", people = listOf(xiaoming))
+        val calmAlone = Memory(text = "d", moodTag = "平静")
+        val all = listOf(calmWithMing, excitedWithHong, sadWithMing, calmAlone)
+
+        val moods = useCase(memories = all, moodTags = setOf("平静", "激动"))
+        assertEquals(setOf(calmWithMing.id, excitedWithHong.id, calmAlone.id), moods.map { it.id }.toSet())
+
+        val crossDimension = useCase(
+            memories = all,
+            moodTags = setOf("平静", "激动"),
+            personIds = setOf(xiaoming.id.toString(), xiaohong.id.toString())
+        )
+        assertEquals(setOf(calmWithMing.id, excitedWithHong.id), crossDimension.map { it.id }.toSet())
+    }
+
+    @Test
+    fun multiPersonUsesOrWithinDimension() {
+        val xiaoming = Person(id = UUID.randomUUID(), name = "小明")
+        val xiaohong = Person(id = UUID.randomUUID(), name = "小红")
+        val xiaogang = Person(id = UUID.randomUUID(), name = "小刚")
+        val withMing = Memory(text = "和明明", people = listOf(xiaoming))
+        val withHong = Memory(text = "和红红", people = listOf(xiaohong))
+        val withGang = Memory(text = "和刚刚", people = listOf(xiaogang))
+
+        val results = useCase(
+            memories = listOf(withMing, withHong, withGang),
+            personIds = setOf(xiaoming.id.toString(), xiaohong.id.toString())
+        )
+
+        assertEquals(setOf(withMing.id, withHong.id), results.map { it.id }.toSet())
+    }
+
+    @Test
+    fun sortOrdersSupportNewestOldestAndMostAttachments() {
+        val oldest = Memory(
+            text = "最早",
+            createdAt = Date(1_000L),
+            attachments = listOf(Attachment(path = "1.jpg"))
+        )
+        val middle = Memory(
+            text = "中间",
+            createdAt = Date(2_000L),
+            attachments = listOf(Attachment(path = "1.jpg"), Attachment(path = "2.jpg"))
+        )
+        val newest = Memory(
+            text = "最新",
+            createdAt = Date(3_000L),
+            attachments = listOf(Attachment(path = "1.jpg"))
+        )
+        val all = listOf(oldest, middle, newest)
+
+        assertEquals(
+            listOf(newest.id, middle.id, oldest.id),
+            useCase(memories = all, sortOrder = SearchSortOrder.NEWEST).map { it.id }
+        )
+        assertEquals(
+            listOf(oldest.id, middle.id, newest.id),
+            useCase(memories = all, sortOrder = SearchSortOrder.OLDEST).map { it.id }
+        )
+        assertEquals(
+            listOf(middle.id, newest.id, oldest.id),
+            useCase(memories = all, sortOrder = SearchSortOrder.MOST_ATTACHMENTS).map { it.id }
+        )
     }
 }
 

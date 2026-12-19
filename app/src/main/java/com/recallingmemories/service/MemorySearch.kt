@@ -1,6 +1,7 @@
 package com.recallingmemories.service
 
 import com.recallingmemories.domain.model.Memory
+import com.recallingmemories.domain.model.SearchSortOrder
 import com.recallingmemories.domain.usecase.SearchMemoriesUseCase
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -15,16 +16,20 @@ class MemorySearch @Inject constructor() {
         keyword: String = "",
         personIds: Set<String> = emptySet(),
         moodTag: String? = null,
+        moodTags: Set<String> = emptySet(),
         locationName: String? = null,
         requireAttachments: Boolean = false,
-        dateRange: ClosedRange<Long>? = null
+        dateRange: ClosedRange<Long>? = null,
+        sortOrder: SearchSortOrder = SearchSortOrder.RELEVANCE
     ): List<Memory> = delegate(
         memories = memories,
         keyword = keyword,
         personIds = personIds,
         moodTag = moodTag,
+        moodTags = moodTags,
         locationName = locationName,
         requireAttachments = requireAttachments,
-        dateRange = dateRange
+        dateRange = dateRange,
+        sortOrder = sortOrder
     )
 }
