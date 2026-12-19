@@ -31,8 +31,8 @@ android {
         applicationId = "com.recallingmemories"
         minSdk = 26
         targetSdk = 35
-        versionCode = 30
-        versionName = "0.1.29"
+        versionCode = 31
+        versionName = "0.1.30"
 
         manifestPlaceholders["AMAP_API_KEY"] = amapApiKey
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -81,7 +81,11 @@ android {
 dependencies {
     // Core
     implementation(libs.core.ktx)
+    // AppCompat
     implementation(libs.appcompat)
+
+    // 应用锁生物识别（指纹/面容）
+    implementation(libs.biometric)
 
     // Compose BOM
     implementation(platform(libs.compose.bom))

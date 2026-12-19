@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.People
@@ -55,6 +56,7 @@ import com.recallingmemories.ui.component.UserCard
 import com.recallingmemories.ui.component.recappBackground
 import com.recallingmemories.ui.onthistday.OnThisDayViewModel
 import com.recallingmemories.ui.people.PeopleManagementViewModel
+import com.recallingmemories.ui.settings.AppLockSettingsViewModel
 import com.recallingmemories.ui.theme.AppSpacing
 import com.recallingmemories.ui.theme.ThemeManager
 
@@ -72,13 +74,16 @@ fun ProfileScreen(
     onPrivacyPolicyClick: () -> Unit = {},
     onTermsOfServiceClick: () -> Unit = {},
     onThemeSettingsClick: () -> Unit = {},
+    onAppLockClick: () -> Unit = {},
     onSearchClick: (() -> Unit)? = null,
     onThisDayViewModel: OnThisDayViewModel = hiltViewModel(),
-    peopleViewModel: PeopleManagementViewModel = hiltViewModel()
+    peopleViewModel: PeopleManagementViewModel = hiltViewModel(),
+    appLockViewModel: AppLockSettingsViewModel = hiltViewModel()
 ) {
     val currentTheme by ThemeManager.currentTheme.collectAsState()
     val onThisDayCount by onThisDayViewModel.todayMatchCount.collectAsState()
     val peopleCount by peopleViewModel.people.collectAsState()
+    val appLockConfig by appLockViewModel.config.collectAsState()
 
     Column(
         modifier = Modifier
@@ -140,6 +145,17 @@ fun ProfileScreen(
                     subtitle = "维护记忆中的人",
                     status = if (peopleCount.isNotEmpty()) "${peopleCount.size}人" else null,
                     onClick = onPeopleManagementClick
+                )
+            }
+
+            // 隐私与安全
+            SettingsGroupCard(title = "隐私与安全") {
+                SettingsRow(
+                    icon = Icons.Default.Lock,
+                    title = "应用锁",
+                    subtitle = "打开应用或从后台返回时验证身份",
+                    status = if (appLockConfig.enabled) "已开启" else null,
+                    onClick = onAppLockClick
                 )
             }
 

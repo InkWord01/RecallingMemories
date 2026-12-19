@@ -37,6 +37,7 @@ import com.recallingmemories.ui.share.ShareComposerScreen
 import com.recallingmemories.ui.onthistday.OnThisDayScreen
 import com.recallingmemories.ui.settings.NotificationSettingsScreen
 import com.recallingmemories.ui.people.PeopleManagementScreen
+import com.recallingmemories.ui.settings.AppLockSettingsScreen
 import com.recallingmemories.ui.settings.CloudSyncSettingsScreen
 import com.recallingmemories.ui.export.ExportScreen
 import com.recallingmemories.ui.profile.LegalContent
@@ -233,6 +234,7 @@ fun AppNavGraph(intent: Intent? = null) {
                     onPrivacyPolicyClick = { navController.navigate(Screen.PrivacyPolicy.route) },
                     onTermsOfServiceClick = { navController.navigate(Screen.TermsOfService.route) },
                     onThemeSettingsClick = { navController.navigate(Screen.ThemeSettings.route) },
+                    onAppLockClick = { navController.navigate(Screen.AppLockSettings.route) },
                     onSearchClick = { navController.navigate(Screen.Search.route) }
                 )
             }
@@ -340,6 +342,12 @@ fun AppNavGraph(intent: Intent? = null) {
 
             composable(Screen.ThemeSettings.route) {
                 ThemeSettingsScreen(
+                    onBackClick = { navController.popBackStack() }
+                )
+            }
+
+            composable(Screen.AppLockSettings.route) {
+                AppLockSettingsScreen(
                     onBackClick = { navController.popBackStack() }
                 )
             }

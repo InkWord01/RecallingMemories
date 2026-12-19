@@ -27,6 +27,7 @@ sealed class Screen(val route: String) {
     data object TermsOfService : Screen("terms_of_service")
     data object Onboarding : Screen("onboarding")
     data object ThemeSettings : Screen("theme_settings")
+    data object AppLockSettings : Screen("app_lock_settings")
 }
 
 enum class Tab(val route: String, val label: String, val icon: ImageVector) {
