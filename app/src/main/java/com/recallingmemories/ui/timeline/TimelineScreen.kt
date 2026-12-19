@@ -78,6 +78,7 @@ fun TimelineScreen(
     onSearchClick: () -> Unit = {},
     onShareClick: (String) -> Unit = {},
     onRecordClick: () -> Unit = {},
+    onReportClick: (Int, Int) -> Unit = { _, _ -> },
     onMoreNavigate: (String) -> Unit = {},
     viewModel: TimelineViewModel = hiltViewModel()
 ) {
@@ -142,6 +143,13 @@ fun TimelineScreen(
                     expanded = showMoreMenu,
                     onDismissRequest = { showMoreMenu = false }
                 ) {
+                    DropdownMenuItem(
+                        text = { Text("回忆报告") },
+                        onClick = {
+                            showMoreMenu = false
+                            onReportClick(selectedYear, selectedMonth)
+                        }
+                    )
                     DropdownMenuItem(
                         text = { Text("随机回顾") },
                         onClick = {
@@ -332,7 +340,8 @@ fun TimelineScreen(
                                 month = selectedMonth,
                                 dayCounts = insights.dayCounts,
                                 selectedDay = filteredDay,
-                                onDayClick = { day -> viewModel.selectDay(day) }
+                                onDayClick = { day -> viewModel.selectDay(day) },
+                                onReportClick = { onReportClick(selectedYear, selectedMonth) }
                             )
                         }
 

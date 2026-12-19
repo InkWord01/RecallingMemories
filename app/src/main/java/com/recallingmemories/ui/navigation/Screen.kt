@@ -16,6 +16,9 @@ sealed class Screen(val route: String) {
         fun createRoute(memoryId: String) = "share/$memoryId"
     }
     data object OnThisDay : Screen("on_this_day")
+    data object Report : Screen("report/{year}/{month}") {
+        fun createRoute(year: Int, month: Int) = "report/$year/$month"
+    }
     data object About : Screen("about")
     data object HelpCenter : Screen("help_center")
     data object NotificationSettings : Screen("notification_settings")

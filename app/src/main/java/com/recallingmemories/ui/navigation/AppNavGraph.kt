@@ -44,6 +44,7 @@ import com.recallingmemories.ui.export.ExportScreen
 import com.recallingmemories.ui.profile.LegalContent
 import com.recallingmemories.ui.profile.LegalTextScreen
 import com.recallingmemories.ui.profile.UserManualScreen
+import com.recallingmemories.ui.report.ReportScreen
 import com.recallingmemories.ui.settings.ThemeSettingsScreen
 
 @Composable
@@ -183,6 +184,9 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
                     onSearchClick = {
                         navController.navigate(Screen.Search.route)
                     },
+                    onReportClick = { year, month ->
+                        navController.navigate(Screen.Report.createRoute(year, month))
+                    },
                     onShareClick = { memoryId ->
                         navController.navigate(Screen.ShareComposer.createRoute(memoryId))
                     },
@@ -204,6 +208,30 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
                             else -> return@TimelineScreen
                         }
                         navController.navigate(route)
+                    }
+                )
+            }
+
+            composable(
+                route = Screen.Report.route,
+                arguments = listOf(
+                    navArgument("year") { type = NavType.IntType },
+                    navArgument("month") { type = NavType.IntType }
+                )
+            ) {
+                ReportScreen(
+                    onBackClick = { navController.popBackStack() },
+                    onMemoryClick = { memoryId ->
+                        navController.navigate(Screen.MemoryDetail.createRoute(memoryId))
+                    },
+                    onRecordClick = {
+                        navController.navigate(Screen.Record.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
                     }
                 )
             }
