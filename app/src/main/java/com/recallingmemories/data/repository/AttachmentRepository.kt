@@ -22,6 +22,9 @@ class AttachmentRepository @Inject constructor(
     suspend fun getById(id: String): AttachmentEntity? =
         attachmentDao.getById(id)
 
+    suspend fun getAllPathsOnce(): List<String> =
+        attachmentDao.getAllPaths()
+
     suspend fun insert(attachment: AttachmentEntity): Long =
         attachmentDao.insert(attachment)
 

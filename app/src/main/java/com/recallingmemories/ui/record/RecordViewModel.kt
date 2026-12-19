@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.recallingmemories.data.model.AttachmentEntity
 import com.recallingmemories.data.model.PersonEntity
+import com.recallingmemories.data.repository.AttachmentRepository
 import com.recallingmemories.data.repository.MemoryRepository
 import com.recallingmemories.data.repository.PersonRepository
 import com.recallingmemories.domain.mapper.MemoryMapper
@@ -17,6 +18,7 @@ import com.recallingmemories.domain.model.SpacetimeAnchor
 import com.recallingmemories.domain.usecase.SaveMemoryUseCase
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.service.AudioRecorder
+import com.recallingmemories.service.DraftReferences
 import com.recallingmemories.service.DraftService
 import com.recallingmemories.service.LocationService
 import com.recallingmemories.service.SpeechService
@@ -40,6 +42,7 @@ import kotlin.math.roundToInt
 class RecordViewModel @Inject constructor(
     private val personRepository: PersonRepository,
     private val memoryRepository: MemoryRepository,
+    private val attachmentRepository: AttachmentRepository,
     private val locationService: LocationService,
     private val saveMemoryUseCase: SaveMemoryUseCase,
     private val draftService: DraftService,
@@ -59,6 +62,28 @@ class RecordViewModel @Inject constructor(
     val tags = mutableStateListOf<String>()
     val isSaving = mutableStateOf(false)
     val isLocationLoading = mutableStateOf(false)
+
+    /** 当前正在编辑的草稿 id；未决定是否继续旧草稿时为空。 */
+    val currentDraftId = mutableStateOf<String?>(null)
+    /** 草稿箱列表（不含空草稿），按最近更新时间倒序。 */
+    val savedDrafts = mutableStateOf<List<DraftService.DraftRecord>>(emptyList())
+    /** 再次进入记录页时发现的上次未完成草稿，等待用户选择「继续编辑」或「新建记录」。 */
+    val pendingResumeDraft = mutableStateOf<DraftService.DraftRecord?>(null)
+
+    /** 当前编辑内容是否值得存入草稿箱/另存新草稿。 */
+    val hasDraftContent: Boolean
+        get() = !buildDraftState().isEmpty
+
+    private var peopleLoaded = false
+    /** 草稿上下文版本号，用于丢弃切换草稿后才返回的旧定位结果。 */
+    private var draftGeneration = 0
+    /** 定位请求令牌：切换草稿/新建草稿后递增，旧请求返回时不再修改加载状态与锚点。 */
+    private var locationRequestToken = 0L
+
+    private fun invalidatePendingLocation() {
+        locationRequestToken++
+        isLocationLoading.value = false
+    }
 
     /** 音频附件录制状态与已录制时长。 */
     val isAudioRecording = mutableStateOf(false)
@@ -100,19 +125,70 @@ class RecordViewModel @Inject constructor(
     }
 
     init {
-        // 先恢复草稿（含文本/附件/标签/人物id/心情/锚点），人物id 需等人员列表加载后解析。
-        restoreDraft()
+        initDraftSession()
         loadPeople()
         loadRecentTags()
-        // 仅当草稿未带时空锚点时，才在首次创建 VM 时捕获一次当前时间/位置。
-        if (spacetimeAnchor.value == null) {
-            captureSpacetimeAnchor()
-        }
     }
 
-    private fun restoreDraft() {
-        val state = draftService.load()
-        draftText.value = state.text
+    /**
+     * 初始化草稿会话：
+     * - 上次活动草稿有内容时先提示「继续上次草稿？」，不直接覆盖或丢弃；
+     * - 没有未完成草稿时默认开启一份新的空白草稿。
+     */
+    private fun initDraftSession() {
+        val drafts = draftService.listDrafts()
+        val activeId = draftService.getActiveDraftId()
+        val active = activeId?.let { id -> drafts.firstOrNull { it.id == id && !it.isEmpty } }
+        if (active != null) {
+            pendingResumeDraft.value = active
+            currentDraftId.value = null
+        } else {
+            if (activeId != null) draftService.removeDraft(activeId)
+            allocateNewDraftId()
+            beginLocationForCurrentDraft()
+        }
+        refreshDraftList()
+    }
+
+    private fun allocateNewDraftId(): String {
+        draftGeneration++
+        val id = UUID.randomUUID().toString()
+        currentDraftId.value = id
+        draftService.setActiveDraftId(id)
+        return id
+    }
+
+    fun refreshDraftList() {
+        savedDrafts.value = draftService.listDrafts().filter { !it.isEmpty }
+    }
+
+    /** 用户选择继续上次未完成草稿。 */
+    fun resumePendingDraft() {
+        val draft = pendingResumeDraft.value ?: return
+        pendingResumeDraft.value = null
+        draftSaveJob?.cancel()
+        draftGeneration++
+        currentDraftId.value = draft.id
+        draftService.setActiveDraftId(draft.id)
+        applyDraftState(draft.state)
+        refreshDraftList()
+        if (spacetimeAnchor.value == null) beginLocationForCurrentDraft()
+    }
+
+    /** 用户选择不继续旧草稿，开启一份新的空白草稿（旧草稿仍保留在草稿箱）。 */
+    fun startNewDraftAfterPrompt() {
+        if (pendingResumeDraft.value == null) return
+        pendingResumeDraft.value = null
+        draftSaveJob?.cancel()
+        resetEditorState()
+        allocateNewDraftId()
+        refreshDraftList()
+        beginLocationForCurrentDraft()
+    }
+
+    private fun applyDraftState(state: DraftService.DraftState) {
+        invalidatePendingLocation()
+        draftText.value = limitText(state.text)
 
         // 附件：仅保留文件仍存在的，避免恢复出指向已删除文件的脏引用。
         attachments.clear()
@@ -143,24 +219,53 @@ class RecordViewModel @Inject constructor(
 
         // 人物需要按 id 从仓库查回完整实体，延迟到人员列表加载完成后解析。
         pendingPersonIds = state.personIds
+        selectedPeople.clear()
+        resolvePendingPeople()
+    }
+
+    /** 清空内存中的编辑状态，不删除任何已存入草稿箱的记录或附件文件。 */
+    private fun resetEditorState() {
+        invalidatePendingLocation()
+        draftText.value = ""
+        attachments.clear()
+        tags.clear()
+        selectedMood.value = null
+        moodScore.floatValue = 50f
+        selectedPeople.clear()
+        pendingPersonIds = emptyList()
+        spacetimeAnchor.value = null
+        anchorEdited = false
     }
 
     /** 恢复草稿时记录的待解析人物id，在人员列表就绪后匹配。 */
     private var pendingPersonIds: List<String> = emptyList()
+
+    private fun resolvePendingPeople() {
+        if (pendingPersonIds.isEmpty() || !peopleLoaded) return
+        val wanted = pendingPersonIds
+        val resolved = availablePeople.filter { it.id in wanted }
+        selectedPeople.clear()
+        selectedPeople.addAll(resolved)
+        pendingPersonIds = emptyList()
+    }
+
+    private fun beginLocationForCurrentDraft() {
+        if (spacetimeAnchor.value == null) {
+            spacetimeAnchor.value = SpacetimeAnchor(timestamp = Date())
+            anchorEdited = false
+        }
+        captureSpacetimeAnchor()
+    }
 
     private fun loadPeople() {
         viewModelScope.launch {
             personRepository.getAll().collect { people ->
                 availablePeople.clear()
                 availablePeople.addAll(people)
+                peopleLoaded = true
 
                 // 用当前可用人员解析草稿中记录的人物id（仅匹配仍存在的人物）。
-                if (pendingPersonIds.isNotEmpty()) {
-                    val resolved = people.filter { it.id in pendingPersonIds }
-                    selectedPeople.clear()
-                    selectedPeople.addAll(resolved)
-                    pendingPersonIds = emptyList()
-                }
+                resolvePendingPeople()
             }
         }
     }
@@ -296,11 +401,25 @@ class RecordViewModel @Inject constructor(
 
     fun removeAttachment(attachment: AttachmentEntity) {
         if (attachments.remove(attachment)) {
-            // 未保存草稿的附件文件同步清理，避免移除后残留孤立文件。
-            viewModelScope.launch {
-                withContext(Dispatchers.IO) { AttachmentStore.deleteFile(attachment.path) }
-            }
             persistDraft()
+            // 按引用计数清理附件：只有不再被其他草稿或已保存记忆引用时才删除磁盘文件。
+            val path = attachment.path
+            viewModelScope.launch {
+                val stillReferenced = withContext(Dispatchers.IO) {
+                    val currentId = currentDraftId.value
+                    val inOtherDraft = draftService.listDrafts()
+                        .filter { it.id != currentId }
+                        .any { draft -> draft.state.attachments.any { it.path == path } }
+                    if (inOtherDraft) {
+                        true
+                    } else {
+                        runCatching { attachmentRepository.getAllPathsOnce().contains(path) }.getOrDefault(false)
+                    }
+                }
+                if (!stillReferenced) {
+                    withContext(Dispatchers.IO) { AttachmentStore.deleteFile(path) }
+                }
+            }
         }
     }
 
@@ -322,9 +441,109 @@ class RecordViewModel @Inject constructor(
         persistDraft()
     }
 
-    /** 显式保存草稿（「存草稿」按钮）：立即落盘，不等防抖。 */
-    fun saveDraft() {
-        persistDraft(immediate = true)
+    /** 显式保存草稿（「存草稿」按钮）：立即写入草稿箱，不等防抖；空内容会同步移除可能残留的旧记录。 */
+    fun saveDraft(): Boolean {
+        draftSaveJob?.cancel()
+        val id = currentDraftId.value ?: return false
+        val state = buildDraftState()
+        writeDraftState(id, state)
+        refreshDraftList()
+        return !state.isEmpty
+    }
+
+    /** 立即把当前编辑内容同步落入草稿箱并刷新列表（打开草稿箱前调用）。 */
+    fun flushDraftNow() {
+        draftSaveJob?.cancel()
+        persistCurrentDraftNow()
+        refreshDraftList()
+    }
+
+    private fun persistCurrentDraftNow() {
+        val id = currentDraftId.value ?: return
+        writeDraftState(id, buildDraftState())
+    }
+
+    private fun writeDraftState(id: String, state: DraftService.DraftState) {
+        if (state.isEmpty) {
+            draftService.removeDraft(id)
+        } else {
+            draftService.saveDraft(
+                DraftService.DraftRecord(id = id, updatedAt = System.currentTimeMillis(), state = state)
+            )
+        }
+        draftService.setActiveDraftId(id)
+    }
+
+    /** 继续编辑草稿箱中的某一份草稿；当前草稿会先自动保存，其他草稿不受影响。 */
+    fun openDraft(draftId: String): Boolean {
+        if (draftId == currentDraftId.value) {
+            refreshDraftList()
+            return true
+        }
+        draftSaveJob?.cancel()
+        persistCurrentDraftNow()
+        val target = draftService.getDraft(draftId)
+        if (target == null || target.isEmpty) {
+            refreshDraftList()
+            return false
+        }
+        draftGeneration++
+        currentDraftId.value = target.id
+        draftService.setActiveDraftId(target.id)
+        applyDraftState(target.state)
+        refreshDraftList()
+        if (spacetimeAnchor.value == null) beginLocationForCurrentDraft()
+        return true
+    }
+
+    /**
+     * 把当前内容保存为草稿箱中的一份草稿，并立即开始新的空白记录。
+     * 旧的附件文件仍由新保存的草稿引用，不会被清理。
+     * @param onResult true 表示保存了一份有内容的草稿，false 表示当前本就为空、仅新建空白草稿。
+     */
+    fun saveCurrentAsNewDraft(onResult: (Boolean) -> Unit = {}) {
+        draftSaveJob?.cancel()
+        val hadContent = !buildDraftState().isEmpty
+        persistCurrentDraftNow()
+        resetEditorState()
+        allocateNewDraftId()
+        refreshDraftList()
+        beginLocationForCurrentDraft()
+        onResult(hadContent)
+    }
+
+    /** 删除草稿箱中的草稿；若是当前草稿会清空编辑区并开启新的空白草稿。 */
+    fun deleteDraft(draftId: String, onResult: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val isCurrent = draftId == currentDraftId.value
+            draftSaveJob?.cancel()
+            if (!isCurrent) persistCurrentDraftNow()
+            val remainingBefore = draftService.listDrafts().filter { it.id != draftId }
+            val removed = draftService.removeDraft(draftId)
+            if (removed == null) {
+                refreshDraftList()
+                onResult(false)
+                return@launch
+            }
+            // 只删除目标草稿独占的附件，仍被其他草稿或已保存记忆引用的文件保留。
+            val draftExclusive = DraftReferences.exclusiveAttachmentPaths(removed, remainingBefore)
+            if (draftExclusive.isNotEmpty()) {
+                val savedPaths = withContext(Dispatchers.IO) {
+                    runCatching { attachmentRepository.getAllPathsOnce() }.getOrDefault(emptyList()).toSet()
+                }
+                val toDelete = draftExclusive.filter { it !in savedPaths }
+                if (toDelete.isNotEmpty()) {
+                    withContext(Dispatchers.IO) { toDelete.forEach { AttachmentStore.deleteFile(it) } }
+                }
+            }
+            if (isCurrent) {
+                resetEditorState()
+                allocateNewDraftId()
+                beginLocationForCurrentDraft()
+            }
+            refreshDraftList()
+            onResult(true)
+        }
     }
 
     /**
@@ -404,11 +623,11 @@ class RecordViewModel @Inject constructor(
         audioTimerJob?.cancel()
         if (audioRecorder.isRecording) audioRecorder.cancel()
         isAudioRecording.value = false
-        // 页面销毁时兜底刷新尚未落盘的草稿，避免防抖窗口内丢失输入。
+        // 页面销毁时兜底刷新尚未落盘的草稿，避免防抖窗口内丢失输入；
+        // 若仍在等待用户选择是否继续旧草稿，则不触碰已保存的草稿。
         draftSaveJob?.cancel()
-        runCatching {
-            val state = buildDraftState()
-            if (state.isEmpty) draftService.clear() else draftService.save(state)
+        if (pendingResumeDraft.value == null && currentDraftId.value != null) {
+            runCatching { persistCurrentDraftNow() }
         }
     }
 
@@ -419,23 +638,33 @@ class RecordViewModel @Inject constructor(
     }
 
     fun clearDraft() {
-        val oldAttachments = attachments.toList()
         draftSaveJob?.cancel()
-        draftText.value = ""
-        attachments.clear()
-        tags.clear()
-        selectedMood.value = null
-        moodScore.floatValue = 50f
-        selectedPeople.clear()
-        pendingPersonIds = emptyList()
-        spacetimeAnchor.value = null
-        anchorEdited = false
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                oldAttachments.forEach { AttachmentStore.deleteFile(it.path) }
-                draftService.clear()
+        val oldId = currentDraftId.value
+        val oldPaths = attachments.map { it.path }.filter { it.isNotBlank() }.distinct()
+        val removed = oldId?.let { draftService.removeDraft(it) }
+        val candidatePaths = (oldPaths + removed?.state?.attachments?.map { it.path }.orEmpty())
+            .filter { it.isNotBlank() }
+            .distinct()
+        resetEditorState()
+        allocateNewDraftId()
+        refreshDraftList()
+        beginLocationForCurrentDraft()
+        if (candidatePaths.isNotEmpty()) {
+            viewModelScope.launch {
+                val remainingDrafts = draftService.listDrafts()
+                val exclusive = candidatePaths.filter { path ->
+                    remainingDrafts.none { draft -> draft.state.attachments.any { it.path == path } }
+                }
+                if (exclusive.isNotEmpty()) {
+                    val savedPaths = withContext(Dispatchers.IO) {
+                        runCatching { attachmentRepository.getAllPathsOnce() }.getOrDefault(emptyList()).toSet()
+                    }
+                    val toDelete = exclusive.filter { it !in savedPaths }
+                    if (toDelete.isNotEmpty()) {
+                        withContext(Dispatchers.IO) { toDelete.forEach { AttachmentStore.deleteFile(it) } }
+                    }
+                }
             }
-            captureSpacetimeAnchor()
         }
     }
 
@@ -468,8 +697,20 @@ class RecordViewModel @Inject constructor(
             onResult?.invoke(spacetimeAnchor.value?.locationName)
             return
         }
+        val requestDraftId = currentDraftId.value
+        val requestGeneration = draftGeneration
+        if (requestDraftId == null) {
+            onResult?.invoke(null)
+            return
+        }
+        val requestToken = ++locationRequestToken
         isLocationLoading.value = true
         viewModelScope.launch {
+            fun isSameContext(): Boolean =
+                locationRequestToken == requestToken &&
+                    draftGeneration == requestGeneration &&
+                    currentDraftId.value == requestDraftId
+
             val existingAnchor = spacetimeAnchor.value
             // 用户手动改过时间时，重新定位只更新地点，不覆盖用户选好的时间。
             val keepEditedTime = anchorEdited && existingAnchor != null
@@ -485,13 +726,12 @@ class RecordViewModel @Inject constructor(
             var resolvedName: String? = null
             try {
                 val location = locationService.requestCurrentLocation()
-                location?.let {
-                    val displayName = it.name?.takeIf { name -> name.isNotBlank() }
-                        ?: String.format(Locale.CHINA, "%.5f, %.5f", it.latitude, it.longitude)
-                    resolvedName = displayName
+                if (location != null && isSameContext()) {
+                    resolvedName = location.name?.takeIf { name -> name.isNotBlank() }
+                        ?: String.format(Locale.CHINA, "%.5f, %.5f", location.latitude, location.longitude)
                     spacetimeAnchor.value = anchor.copy(
-                        coordinate = Pair(it.latitude, it.longitude),
-                        locationName = it.name?.takeIf { name -> name.isNotBlank() }
+                        coordinate = Pair(location.latitude, location.longitude),
+                        locationName = location.name?.takeIf { name -> name.isNotBlank() }
                     )
                 }
             } catch (e: CancellationException) {
@@ -499,10 +739,17 @@ class RecordViewModel @Inject constructor(
             } catch (e: Exception) {
                 // 定位失败不影响已有时间与地点。
             } finally {
-                isLocationLoading.value = false
+                if (locationRequestToken == requestToken) {
+                    isLocationLoading.value = false
+                }
             }
-            persistDraft()
-            onResult?.invoke(resolvedName)
+            if (isSameContext()) {
+                persistDraft()
+                onResult?.invoke(resolvedName)
+            } else {
+                // 等待定位期间用户已切换/新建草稿，丢弃旧请求结果，避免覆盖新草稿的位置或加载状态。
+                onResult?.invoke(null)
+            }
         }
     }
 
@@ -551,14 +798,15 @@ class RecordViewModel @Inject constructor(
     }
 
     /** 把当前草稿状态序列化落盘；默认 300ms 防抖并在 IO 线程写入。 */
-    private fun persistDraft(immediate: Boolean = false) {
+    private fun persistDraft() {
+        val id = currentDraftId.value ?: return
+        if (pendingResumeDraft.value != null) return
         val state = buildDraftState()
         draftSaveJob?.cancel()
         draftSaveJob = viewModelScope.launch {
-            if (!immediate) delay(DRAFT_DEBOUNCE_MS)
-            withContext(Dispatchers.IO) {
-                if (state.isEmpty) draftService.clear() else draftService.save(state)
-            }
+            delay(DRAFT_DEBOUNCE_MS)
+            withContext(Dispatchers.IO) { writeDraftState(id, state) }
+            refreshDraftList()
         }
     }
 
@@ -582,6 +830,7 @@ class RecordViewModel @Inject constructor(
         val moodSnapshot = selectedMood.value
         val scoreSnapshot = moodScore.floatValue
         val anchorSnapshot = spacetimeAnchor.value
+        val draftIdSnapshot = currentDraftId.value
 
         viewModelScope.launch {
             try {
@@ -615,15 +864,26 @@ class RecordViewModel @Inject constructor(
 
                 if (result.isSuccess) {
                     draftSaveJob?.cancel()
+                    invalidatePendingLocation()
+                    val newDraftId = UUID.randomUUID().toString()
+                    draftGeneration++
+                    currentDraftId.value = newDraftId
                     draftText.value = ""
                     selectedPeople.clear()
                     selectedMood.value = null
                     moodScore.floatValue = 50f
                     attachments.clear()
                     tags.clear()
+                    pendingPersonIds = emptyList()
+                    spacetimeAnchor.value = null
                     anchorEdited = false
-                    withContext(Dispatchers.IO) { draftService.clear() }
-                    captureSpacetimeAnchor()
+                    withContext(Dispatchers.IO) {
+                        // 只移除已保存的草稿记录，不删除附件文件：附件已随记忆入库。
+                        if (draftIdSnapshot != null) draftService.removeDraft(draftIdSnapshot)
+                        draftService.setActiveDraftId(newDraftId)
+                    }
+                    refreshDraftList()
+                    beginLocationForCurrentDraft()
                     onSaved(memoryId.toString())
                 } else {
                     val reason = result.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }

@@ -15,6 +15,10 @@ interface AttachmentDao {
     @Query("SELECT * FROM attachments WHERE id = :id")
     suspend fun getById(id: String): AttachmentEntity?
 
+    /** 已保存记忆引用的全部附件路径，用于删除草稿时避免误删已被记忆占用的文件。 */
+    @Query("SELECT path FROM attachments")
+    suspend fun getAllPaths(): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(attachment: AttachmentEntity): Long
 

@@ -70,6 +70,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -118,6 +119,9 @@ fun RecordScreen(
     val attachments = viewModel.attachments
     val availablePeople = viewModel.availablePeople
     val tags = viewModel.tags
+    val savedDrafts by viewModel.savedDrafts
+    val pendingResumeDraft by viewModel.pendingResumeDraft
+    val currentDraftId by viewModel.currentDraftId
     val isLocationLoading by viewModel.isLocationLoading
     val isSaving by viewModel.isSaving
     val isAudioRecording by viewModel.isAudioRecording
@@ -131,6 +135,7 @@ fun RecordScreen(
     var showEmojiPicker by rememberSaveable { mutableStateOf(false) }
     var showMoreMenu by rememberSaveable { mutableStateOf(false) }
     var showClearConfirm by rememberSaveable { mutableStateOf(false) }
+    var showDraftBox by rememberSaveable { mutableStateOf(false) }
     var pendingAudioAction by rememberSaveable { mutableStateOf(false) }
     var pendingRecordAction by rememberSaveable { mutableStateOf(false) }
     var showRecordingDialog by rememberSaveable { mutableStateOf(false) }
@@ -307,6 +312,18 @@ fun RecordScreen(
                         expanded = showMoreMenu,
                         onDismissRequest = { showMoreMenu = false }
                     ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    if (savedDrafts.isNotEmpty()) "草稿箱（${savedDrafts.size}）" else "草稿箱"
+                                )
+                            },
+                            onClick = {
+                                showMoreMenu = false
+                                viewModel.flushDraftNow()
+                                showDraftBox = true
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text("粘贴剪贴板") },
                             onClick = {
@@ -738,8 +755,12 @@ fun RecordScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = {
-                    viewModel.saveDraft()
-                    Toast.makeText(context, "已存为草稿", Toast.LENGTH_SHORT).show()
+                    val saved = viewModel.saveDraft()
+                    Toast.makeText(
+                        context,
+                        if (saved) "已存入草稿箱" else "还没有可保存的内容",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }) {
                     Text("存草稿", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -803,6 +824,88 @@ fun RecordScreen(
             dismissButton = {
                 TextButton(onClick = { showClearConfirm = false }) {
                     Text("取消")
+                }
+            }
+        )
+    }
+
+    if (showDraftBox) {
+        DraftBoxSheet(
+            drafts = savedDrafts,
+            currentDraftId = currentDraftId,
+            hasCurrentContent = viewModel.hasDraftContent,
+            isBusy = isSaving,
+            onDismiss = { showDraftBox = false },
+            onOpenDraft = { draftId ->
+                if (viewModel.openDraft(draftId)) {
+                    showDraftBox = false
+                    Toast.makeText(context, "已继续编辑草稿", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "草稿不存在或已为空", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDeleteDraft = { draftId ->
+                val deletingCurrent = draftId == currentDraftId
+                viewModel.deleteDraft(draftId) { ok ->
+                    if (ok) {
+                        Toast.makeText(
+                            context,
+                            if (deletingCurrent) "当前草稿已删除" else "草稿已删除",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        if (deletingCurrent) showDraftBox = false
+                    } else {
+                        Toast.makeText(context, "删除失败，请重试", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onSaveAsNewDraft = {
+                if (!isSaving) {
+                    viewModel.saveCurrentAsNewDraft { stashed ->
+                        Toast.makeText(
+                            context,
+                            if (stashed) "已保存为草稿并开始新记录" else "已开始新的空白记录",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    showDraftBox = false
+                }
+            }
+        )
+    }
+
+    pendingResumeDraft?.let { draft ->
+        AlertDialog(
+            onDismissRequest = { viewModel.startNewDraftAfterPrompt() },
+            title = { Text("继续上次草稿？") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = draftPreviewText(draft),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${formatDraftTime(draft.updatedAt)} · 附件 ${draft.state.attachments.size}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "上次未完成的内容已自动保存，可以继续编辑，或新建一条空白记录（旧草稿会保留在草稿箱）。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.resumePendingDraft() }) {
+                    Text("继续编辑")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.startNewDraftAfterPrompt() }) {
+                    Text("新建记录")
                 }
             }
         )
