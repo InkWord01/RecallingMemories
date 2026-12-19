@@ -312,7 +312,22 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
                 val memoryId = backStackEntry.arguments?.getString("memoryId") ?: return@composable
                 ShareComposerScreen(
                     memoryId = memoryId,
-                    onDismiss = { navController.popBackStack() }
+                    onDismiss = { navController.popBackStack() },
+                    onEditClick = {
+                        navController.navigate(Screen.MemoryEdit.createRoute(memoryId))
+                    }
+                )
+            }
+
+            composable(
+                route = Screen.MemoryEdit.route,
+                arguments = listOf(navArgument("memoryId") { type = NavType.StringType })
+            ) { backStackEntry ->
+                val memoryId = backStackEntry.arguments?.getString("memoryId") ?: return@composable
+                MemoryDetailScreen(
+                    memoryId = memoryId,
+                    onBackClick = { navController.popBackStack() },
+                    startInEditMode = true
                 )
             }
 

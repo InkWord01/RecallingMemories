@@ -98,6 +98,7 @@ fun MemoryDetailScreen(
     memoryId: String,
     onBackClick: () -> Unit = {},
     onShareClick: () -> Unit = {},
+    startInEditMode: Boolean = false,
     viewModel: MemoryDetailViewModel = hiltViewModel()
 ) {
     val memory by viewModel.memory.collectAsState()
@@ -157,6 +158,31 @@ fun MemoryDetailScreen(
         viewModel.discardPendingAttachments()
         editRemovedAttachmentIds = emptySet()
         isEditing = false
+    }
+
+    fun enterEditMode(mem: Memory) {
+        viewModel.discardPendingAttachments()
+        editText = mem.text
+        editTags = mem.tags
+        editMood = mem.moodTag
+        newTag = ""
+        editTimestamp = mem.createdAt.time
+        editLocationName = mem.locationName.orEmpty()
+        editLatitude = mem.latitude
+        editLongitude = mem.longitude
+        editPersonIds = mem.people.map { it.id.toString() }.toSet()
+        editRemovedAttachmentIds = emptySet()
+        isEditing = true
+    }
+
+    // 从分享卡片页“编辑记忆”进入时，等记忆加载完成后直接进入编辑态并回填字段。
+    var didAutoEdit by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(memory?.id, startInEditMode) {
+        val mem = memory
+        if (startInEditMode && !didAutoEdit && mem != null) {
+            didAutoEdit = true
+            enterEditMode(mem)
+        }
     }
 
     BackHandler(enabled = isEditing) { if (!isSaving) cancelEditing() }
@@ -249,20 +275,7 @@ fun MemoryDetailScreen(
                             Icon(Icons.Default.Share, contentDescription = "分享")
                         }
                         IconButton(onClick = {
-                            memory?.let { mem ->
-                                viewModel.discardPendingAttachments()
-                                editText = mem.text
-                                editTags = mem.tags
-                                editMood = mem.moodTag
-                                newTag = ""
-                                editTimestamp = mem.createdAt.time
-                                editLocationName = mem.locationName.orEmpty()
-                                editLatitude = mem.latitude
-                                editLongitude = mem.longitude
-                                editPersonIds = mem.people.map { it.id.toString() }.toSet()
-                                editRemovedAttachmentIds = emptySet()
-                                isEditing = true
-                            }
+                            memory?.let { mem -> enterEditMode(mem) }
                         }) {
                             Icon(Icons.Default.Edit, contentDescription = "编辑")
                         }

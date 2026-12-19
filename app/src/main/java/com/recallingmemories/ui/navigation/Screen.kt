@@ -12,6 +12,9 @@ sealed class Screen(val route: String) {
     data object MemoryDetail : Screen("memory/{memoryId}") {
         fun createRoute(memoryId: String) = "memory/$memoryId"
     }
+    data object MemoryEdit : Screen("memory/{memoryId}/edit") {
+        fun createRoute(memoryId: String) = "memory/$memoryId/edit"
+    }
     data object ShareComposer : Screen("share/{memoryId}") {
         fun createRoute(memoryId: String) = "share/$memoryId"
     }
