@@ -32,11 +32,20 @@ class WidgetSnapshotPublisher @Inject constructor(
         val entities = memoryDao.getAllWithRelations().first()
         val memories = entities.map { MemoryMapper.toDomain(it) }
         val todayMemories = onThisDayUseCase(memories)
-        publish(todayMemories)
+        widgetSnapshotStore.publishSnapshot(
+            onThisDay = todayMemories,
+            latest = memories.sortedByDescending { it.createdAt }
+        )
+        updateWidgets()
     }
 
     fun publish(memories: List<Memory>) {
         widgetSnapshotStore.publishSnapshot(memories)
+        updateWidgets()
+    }
+
+    fun publish(onThisDay: List<Memory>, latest: List<Memory>) {
+        widgetSnapshotStore.publishSnapshot(onThisDay = onThisDay, latest = latest)
         updateWidgets()
     }
 

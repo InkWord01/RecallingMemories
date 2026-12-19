@@ -10,4 +10,4 @@
     android:initialLayout="@layout/widget_initial_layout"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
-    android:previewLayout="@layout/widget_initial_layout" />
+    android:previewLayout="@layout/widget_preview_on_this_day" />

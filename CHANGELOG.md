@@ -1,8 +1,14 @@
 # 拾忆 (RecallingMemories) - 版本规划与优化文档
 
-## 当前版本：v0.1.43 (Build 44)
+## 当前版本：v0.1.44 (Build 45)
 
 ### 近期更新
+- [x] 快速记录 Widget 增强：顶部保留「＋ 快速记录」一触即记，下方展示最近一条记忆（截断一行）并可一键进入详情；无记忆时展示引导文案，避免空白小组件
+- [x] 那年今日 Widget 增强：标题展示「那年今日 · M月D日」，内容区展示「X 年前的今天 · 共 N 条记忆」与记忆正文/地点，空数据按当日日期提示；改用半透明深色背景，并新增透明底圆角预览布局
+- [x] Widget 快照拆分：`WidgetSnapshotStore` 分别缓存「那年今日」与「最新记忆」列表，`WidgetSnapshotPublisher` 刷新时同时写入两份快照，记忆增删后两个小组件同步刷新
+- [x] 新增两个 Android 快捷设置磁贴：「记一笔」打开记录页，「随机回忆」随机打开一条记忆（无记忆时引导到记录页）；适配 Android 14+ PendingIntent 折叠启动与旧版本兼容路径
+- [x] 桌面长按快捷方式：新增 `res/xml/shortcuts.xml`，提供「记一笔」「搜索记忆」「随机回顾」三个动态路由快捷方式；Manifest 补充 `recallingmemories://search` 与 `recallingmemories://random` 深链
+- [x] 新增 `RandomMemoryViewModel` 负责随机选条，`AppNavGraph` 支持 `search` / `random` 深链路由；新增 `WidgetContentPolicy`（最近一条记忆、中文日期标签、年份差）与 3 项单元测试，总单元测试数提升至 101 项
 - [x] 抽取并单测核心业务策略：`SearchDateRangePolicy`（搜索近 7 天/近 30 天/今年时间区间边界）、`RecordSavePolicy`（空白校验与心情标签五档回退）、`MemoryEditPolicy`（编辑期新增照片移除/放弃/保存成功生命周期）、`BackupValidationPolicy`（zip 路径穿越拦截、条目与总大小限制、数据库校验和与 SQLite 文件头校验），并接入对应 ViewModel / BackupService
 - [x] 新增 15 项纯逻辑单元测试（搜索日期区间、记录保存与心情分段、编辑照片清理、备份 ZIP 安全校验），总单元测试数提升至 98 项
 - [x] GitHub Actions CI 即使测试或 Lint 失败也会上传单元测试报告与 Lint 报告（HTML/TXT/XML）artifact，便于定位失败原因

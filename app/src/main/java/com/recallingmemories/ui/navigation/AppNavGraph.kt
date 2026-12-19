@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -58,6 +59,7 @@ import com.recallingmemories.ui.tags.TagManagementScreen
 fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
     val navController = rememberNavController()
     val context = LocalContext.current
+    val randomMemoryViewModel: RandomMemoryViewModel = hiltViewModel()
     val onboardingService = remember(context) { OnboardingService(context) }
     // 首帧同步读取，避免先渲染主界面再闪回引导页/隐私同意页。
     var privacyDecided by remember { mutableStateOf(PrivacyConsentManager.hasDecided(context)) }
@@ -118,6 +120,19 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
                 }
             }
             "on-this-day" -> navController.navigate(Screen.OnThisDay.route)
+            "search" -> navController.navigate(Screen.Search.route)
+            "random" -> randomMemoryViewModel.openRandom { memoryId ->
+                if (memoryId != null) {
+                    navController.navigate(Screen.MemoryDetail.createRoute(memoryId))
+                } else {
+                    // 还没有任何记忆时引导到记录页，避免点击无反馈。
+                    navController.navigate(Screen.Record.route) {
+                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+            }
             "memory" -> {
                 val id = data.lastPathSegment
                 if (!id.isNullOrEmpty()) {

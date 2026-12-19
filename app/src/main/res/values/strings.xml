@@ -52,4 +52,12 @@
     <string name="authorize_contacts">授权访问通讯录</string>
     <string name="saved_to_album">已保存到相册</string>
     <string name="pro_template_coming_soon">Pro 模板正在打磨中，将在后续版本推出。</string>
+    <string name="tile_record">记一笔</string>
+    <string name="tile_random">随机回忆</string>
+    <string name="shortcut_record_short">记一笔</string>
+    <string name="shortcut_record_long">记下此刻</string>
+    <string name="shortcut_search_short">搜索</string>
+    <string name="shortcut_search_long">搜索记忆</string>
+    <string name="shortcut_random_short">随机回顾</string>
+    <string name="shortcut_random_long">随机回顾一条记忆</string>
 </resources>
