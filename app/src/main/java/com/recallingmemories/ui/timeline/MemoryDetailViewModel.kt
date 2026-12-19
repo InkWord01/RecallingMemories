@@ -18,15 +18,19 @@ import com.recallingmemories.domain.usecase.SaveMemoryUseCase
 import com.recallingmemories.domain.usecase.VideoAttachmentPolicy
 import com.recallingmemories.domain.usecase.VideoValidationError
 import com.recallingmemories.service.AttachmentStore
+import com.recallingmemories.service.AudioRecorder
 import com.recallingmemories.service.VideoSupport
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 import javax.inject.Inject
 
 @HiltViewModel
@@ -35,8 +39,13 @@ class MemoryDetailViewModel @Inject constructor(
     private val memoryRepository: MemoryRepository,
     private val personRepository: PersonRepository,
     private val attachmentRepository: AttachmentRepository,
-    private val saveMemoryUseCase: SaveMemoryUseCase
+    private val saveMemoryUseCase: SaveMemoryUseCase,
+    private val audioRecorder: AudioRecorder
 ) : ViewModel() {
+
+    companion object {
+        const val MAX_AUDIO_DURATION_MS = 5 * 60 * 1000L
+    }
 
     private val _memory = MutableStateFlow<Memory?>(null)
     val memory: StateFlow<Memory?> = _memory.asStateFlow()
@@ -50,6 +59,15 @@ class MemoryDetailViewModel @Inject constructor(
 
     private val _isSaving = MutableStateFlow(false)
     val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
+
+    private val _isAudioRecording = MutableStateFlow(false)
+    val isAudioRecording: StateFlow<Boolean> = _isAudioRecording.asStateFlow()
+
+    private val _audioElapsedMs = MutableStateFlow(0L)
+    val audioElapsedMs: StateFlow<Long> = _audioElapsedMs.asStateFlow()
+
+    private var audioTimerJob: Job? = null
+    private var ownsRecording = false
 
     /** 编辑/删除操作完成后的结果事件，供 UI 一次性消费（如删除后返回）。 */
     private val _actionResult = MutableStateFlow<DetailAction?>(null)
@@ -137,6 +155,60 @@ class MemoryDetailViewModel @Inject constructor(
         }
     }
 
+    /** 编辑态开始录制语音附件；麦克风不可用时返回 false。 */
+    fun startAudioRecording(): Boolean {
+        if (_isAudioRecording.value) return true
+        val started = audioRecorder.start()
+        if (!started) return false
+        ownsRecording = true
+        _isAudioRecording.value = true
+        _audioElapsedMs.value = 0L
+        audioTimerJob?.cancel()
+        audioTimerJob = viewModelScope.launch {
+            while (_isAudioRecording.value) {
+                _audioElapsedMs.value = audioRecorder.elapsedMs
+                delay(200)
+            }
+        }
+        return true
+    }
+
+    /** 停止编辑态录音并加入待保存附件；时间过短或编码失败时提示且不新增附件。 */
+    fun stopAudioRecording(onError: (String) -> Unit = {}) {
+        if (!_isAudioRecording.value) return
+        audioTimerJob?.cancel()
+        audioTimerJob = null
+        _isAudioRecording.value = false
+        _audioElapsedMs.value = 0L
+        ownsRecording = false
+        val recorded = audioRecorder.stop()
+        if (recorded == null) {
+            onError("录音时间太短或录制失败，请重试")
+            return
+        }
+        pendingAttachments.add(
+            AttachmentEntity(
+                id = UUID.randomUUID().toString(),
+                kindRaw = "audio",
+                path = recorded.filename,
+                duration = recorded.durationMs / 1000.0,
+                createdAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    /** 取消编辑态录音并删除半成品音频文件。 */
+    fun cancelAudioRecording() {
+        audioTimerJob?.cancel()
+        audioTimerJob = null
+        if (ownsRecording) {
+            audioRecorder.cancel()
+        }
+        ownsRecording = false
+        _isAudioRecording.value = false
+        _audioElapsedMs.value = 0L
+    }
+
     /** 移除本次编辑刚添加的照片立即删除文件，避免取消编辑时残留孤立文件。 */
     fun removePendingAttachment(attachment: AttachmentEntity) {
         val pathToDelete = MemoryEditPolicy.pathToDeleteOnRemove(
@@ -220,6 +292,16 @@ class MemoryDetailViewModel @Inject constructor(
 
     fun consumeActionResult() {
         _actionResult.value = null
+    }
+
+    override fun onCleared() {
+        audioTimerJob?.cancel()
+        if (ownsRecording) {
+            audioRecorder.cancel()
+        }
+        ownsRecording = false
+        _isAudioRecording.value = false
+        super.onCleared()
     }
 
     sealed class DetailAction {

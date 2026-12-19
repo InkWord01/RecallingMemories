@@ -27,7 +27,7 @@ enum class PermissionType(val permission: String, val rationale: String) {
     LOCATION_FINE(Manifest.permission.ACCESS_FINE_LOCATION, "需要获取您的位置信息以记录地点"),
     LOCATION_COARSE(Manifest.permission.ACCESS_COARSE_LOCATION, "需要获取您的大致位置以记录地点"),
     CAMERA(Manifest.permission.CAMERA, "需要使用相机拍摄照片或视频"),
-    RECORD_AUDIO(Manifest.permission.RECORD_AUDIO, "需要使用麦克风进行语音转文字"),
+    RECORD_AUDIO(Manifest.permission.RECORD_AUDIO, "需要使用麦克风进行语音输入或录制语音附件"),
     READ_CONTACTS(Manifest.permission.READ_CONTACTS, "需要读取联系人以添加人物"),
     READ_MEDIA_IMAGES(Manifest.permission.READ_MEDIA_IMAGES, "需要访问相册以选择照片"),
     READ_MEDIA_VIDEO(Manifest.permission.READ_MEDIA_VIDEO, "需要访问相册以选择视频"),

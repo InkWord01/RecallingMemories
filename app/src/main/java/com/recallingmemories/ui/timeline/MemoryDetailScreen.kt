@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -81,8 +82,11 @@ import com.recallingmemories.domain.model.Person
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.service.VideoSupport
 import com.recallingmemories.ui.component.AudioAttachmentItem
+import com.recallingmemories.ui.component.AudioRecordingDialog
 import com.recallingmemories.ui.component.AvatarView
 import com.recallingmemories.ui.component.DateTimeCard
+import com.recallingmemories.ui.component.PermissionHandler
+import com.recallingmemories.ui.component.PermissionType
 import com.recallingmemories.ui.component.ThumbnailGrid
 import com.recallingmemories.ui.component.VideoThumbnail
 import com.recallingmemories.ui.location.MapPickerDialog
@@ -108,6 +112,8 @@ fun MemoryDetailScreen(
     val actionResult by viewModel.actionResult.collectAsState()
     val allPeople by viewModel.allPeople.collectAsState()
     val isSaving by viewModel.isSaving.collectAsState()
+    val isEditAudioRecording by viewModel.isAudioRecording.collectAsState()
+    val editAudioElapsedMs by viewModel.audioElapsedMs.collectAsState()
     val context = LocalContext.current
 
     LaunchedEffect(memoryId) {
@@ -146,6 +152,8 @@ fun MemoryDetailScreen(
     var showMapPicker by rememberSaveable { mutableStateOf(false) }
     var editPersonIds by remember { mutableStateOf(setOf<String>()) }
     var editRemovedAttachmentIds by remember { mutableStateOf(setOf<String>()) }
+    var pendingEditRecordPermission by remember { mutableStateOf(false) }
+    var showEditRecordingDialog by remember { mutableStateOf(false) }
 
     val editPhotoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
@@ -168,6 +176,9 @@ fun MemoryDetailScreen(
     }
 
     fun cancelEditing() {
+        viewModel.cancelAudioRecording()
+        showEditRecordingDialog = false
+        pendingEditRecordPermission = false
         viewModel.discardPendingAttachments()
         editRemovedAttachmentIds = emptySet()
         isEditing = false
@@ -195,6 +206,16 @@ fun MemoryDetailScreen(
         if (startInEditMode && !didAutoEdit && mem != null) {
             didAutoEdit = true
             enterEditMode(mem)
+        }
+    }
+
+    LaunchedEffect(showEditRecordingDialog, editAudioElapsedMs) {
+        if (showEditRecordingDialog && editAudioElapsedMs >= MemoryDetailViewModel.MAX_AUDIO_DURATION_MS) {
+            viewModel.stopAudioRecording { message ->
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
+            showEditRecordingDialog = false
+            Toast.makeText(context, "录音已达 5 分钟上限，已保存为语音附件", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -369,6 +390,7 @@ fun MemoryDetailScreen(
                         } + viewModel.pendingAttachments.map { MemoryMapper.toDomain(it) },
                         onAddClick = { editPhotoPicker.launch("image/*") },
                         onAddVideoClick = { editVideoPicker.launch("video/*") },
+                        onRecordClick = { pendingEditRecordPermission = true },
                         onRemoveClick = { attachment ->
                             val id = attachment.id.toString()
                             val pending = viewModel.pendingAttachments.firstOrNull { it.id == id }
@@ -408,6 +430,38 @@ fun MemoryDetailScreen(
                 editLatitude = picked.latitude
                 editLongitude = picked.longitude
                 Toast.makeText(context, "已选择地点：${picked.name}", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    if (pendingEditRecordPermission) {
+        PermissionHandler(
+            permissions = listOf(PermissionType.RECORD_AUDIO),
+            onAllGranted = {
+                pendingEditRecordPermission = false
+                if (viewModel.startAudioRecording()) {
+                    showEditRecordingDialog = true
+                } else {
+                    Toast.makeText(context, "无法开始录音，请检查麦克风是否被其他应用占用", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDenied = { pendingEditRecordPermission = false }
+        )
+    }
+
+    if (showEditRecordingDialog && isEditAudioRecording) {
+        AudioRecordingDialog(
+            elapsedMs = editAudioElapsedMs,
+            maxDurationMs = MemoryDetailViewModel.MAX_AUDIO_DURATION_MS,
+            onStop = {
+                viewModel.stopAudioRecording { message ->
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
+                showEditRecordingDialog = false
+            },
+            onCancel = {
+                viewModel.cancelAudioRecording()
+                showEditRecordingDialog = false
             }
         )
     }
@@ -668,6 +722,7 @@ private fun EditAttachmentsSection(
     attachments: List<Attachment>,
     onAddClick: () -> Unit,
     onAddVideoClick: () -> Unit,
+    onRecordClick: () -> Unit,
     onRemoveClick: (Attachment) -> Unit
 ) {
     Row(
@@ -675,10 +730,10 @@ private fun EditAttachmentsSection(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("照片", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("附件", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (attachments.isNotEmpty()) {
             Text(
-                text = "${attachments.size} 张",
+                text = "${attachments.size} 个",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -729,6 +784,22 @@ private fun EditAttachmentsSection(
             Spacer(modifier = Modifier.width(6.dp))
             Text("添加视频")
         }
+    }
+    Spacer(modifier = Modifier.height(10.dp))
+    OutlinedButton(
+        onClick = onRecordClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.Mic,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text("录制语音附件（最长 5 分钟）")
     }
 }
 

@@ -94,6 +94,7 @@ import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.service.PrivacyConsentManager
 import com.recallingmemories.service.VideoSupport
 import com.recallingmemories.ui.component.AddTagBottomSheet
+import com.recallingmemories.ui.component.AudioRecordingDialog
 import com.recallingmemories.ui.component.AttachmentOptionCard
 import com.recallingmemories.ui.component.formatAudioDuration
 import com.recallingmemories.ui.component.AvatarView
@@ -1310,55 +1311,6 @@ fun RecordScreen(
             }
         )
     }
-}
-
-@Composable
-private fun AudioRecordingDialog(
-    elapsedMs: Long,
-    maxDurationMs: Long,
-    onStop: () -> Unit,
-    onCancel: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = {},
-        icon = {
-            Icon(
-                imageVector = Icons.Default.Mic,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.error
-            )
-        },
-        title = { Text("正在录音") },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = formatAudioDuration(elapsedMs),
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.error
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "最长录制 ${formatAudioDuration(maxDurationMs)}，完成后会保存为语音附件",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onStop) {
-                Text("完成并保存")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onCancel) {
-                Text("取消")
-            }
-        }
-    )
 }
 
 @Composable
