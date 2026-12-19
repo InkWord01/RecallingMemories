@@ -23,6 +23,7 @@ sealed class Screen(val route: String) {
     data object HelpCenter : Screen("help_center")
     data object NotificationSettings : Screen("notification_settings")
     data object PeopleManagement : Screen("people_management")
+    data object TagManagement : Screen("tag_management")
     data object PersonDetail : Screen("person/{personId}") {
         fun createRoute(personId: String) = "person/$personId"
     }

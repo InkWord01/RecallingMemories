@@ -7,6 +7,8 @@ import com.recallingmemories.data.db.PersonDao
 import com.recallingmemories.data.model.MemoryEntity
 import com.recallingmemories.data.model.MemoryPersonCrossRef
 import com.recallingmemories.data.model.MemoryWithRelations
+import com.recallingmemories.domain.mapper.MemoryMapper
+import com.recallingmemories.domain.usecase.TagOperations
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.service.WidgetSnapshotPublisher
 import kotlinx.coroutines.CancellationException
@@ -54,6 +56,52 @@ class MemoryRepository @Inject constructor(
     ) {
         memoryDao.updateLocation(id, locationName, latitude, longitude)
         refreshWidgetSafely()
+    }
+
+    /**
+     * 在单个数据库事务内重命名/合并标签：替换所有包含 [from] 的记忆，
+     * 自动去重并保留其他标签，返回被更新的记忆条数。失败时整个事务回滚。
+     */
+    suspend fun renameOrMergeTag(from: String, to: String): Int {
+        val target = TagOperations.normalizeTag(to) ?: return 0
+        if (from.isBlank() || from == target) return 0
+        val updatedCount = database.withTransaction {
+            var updated = 0
+            memoryDao.getAllOnce().forEach { entity ->
+                val currentTags = MemoryMapper.decodeTags(entity.tags)
+                if (from in currentTags) {
+                    val newTags = TagOperations.renameTag(currentTags, from, target)
+                    if (newTags != currentTags) {
+                        memoryDao.updateTags(entity.id, MemoryMapper.encodeTags(newTags))
+                        updated++
+                    }
+                }
+            }
+            updated
+        }
+        if (updatedCount > 0) refreshWidgetSafely()
+        return updatedCount
+    }
+
+    /**
+     * 在单个数据库事务内删除标签关联（不删除记忆本身），返回被更新的记忆条数。
+     */
+    suspend fun deleteTag(tag: String): Int {
+        if (tag.isBlank()) return 0
+        val updatedCount = database.withTransaction {
+            var updated = 0
+            memoryDao.getAllOnce().forEach { entity ->
+                val currentTags = MemoryMapper.decodeTags(entity.tags)
+                if (tag in currentTags) {
+                    val newTags = TagOperations.removeTag(currentTags, tag)
+                    memoryDao.updateTags(entity.id, MemoryMapper.encodeTags(newTags))
+                    updated++
+                }
+            }
+            updated
+        }
+        if (updatedCount > 0) refreshWidgetSafely()
+        return updatedCount
     }
 
     suspend fun delete(memory: MemoryEntity) {

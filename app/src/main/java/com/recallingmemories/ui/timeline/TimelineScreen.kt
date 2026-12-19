@@ -184,6 +184,13 @@ fun TimelineScreen(
                         }
                     )
                     DropdownMenuItem(
+                        text = { Text("标签管理") },
+                        onClick = {
+                            showMoreMenu = false
+                            onMoreNavigate("tags")
+                        }
+                    )
+                    DropdownMenuItem(
                         text = { Text("数据与备份") },
                         onClick = {
                             showMoreMenu = false

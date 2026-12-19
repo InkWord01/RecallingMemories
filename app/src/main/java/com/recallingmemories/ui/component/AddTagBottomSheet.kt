@@ -38,14 +38,15 @@ fun AddTagBottomSheet(
     onDismiss: () -> Unit,
     onTagAdded: (String) -> Unit,
     modifier: Modifier = Modifier,
-    recentTags: List<String> = emptyList()
+    recentTags: List<String> = emptyList(),
+    pinnedTags: List<String> = emptyList()
 ) {
     var newTag by remember { mutableStateOf("") }
     val sheetState = rememberModalBottomSheetState()
 
     val defaultTags = listOf("感悟", "夜晚", "思念", "微醺", "独处", "释然", "落日", "暴雨")
     val keyword = newTag.trim()
-    val baseSuggestions = (recentTags + defaultTags).filter { it !in existingTags }.distinct()
+    val baseSuggestions = (pinnedTags + recentTags + defaultTags).filter { it !in existingTags }.distinct()
     val suggestionTags = if (keyword.isBlank()) {
         baseSuggestions.take(16)
     } else {
@@ -121,7 +122,7 @@ fun AddTagBottomSheet(
             Spacer(modifier = Modifier.height(20.dp))
 
             Text(
-                text = if (recentTags.isNotEmpty()) {
+                text = if (pinnedTags.isNotEmpty() || recentTags.isNotEmpty()) {
                     if (keyword.isBlank()) "常用标签" else "匹配的常用标签"
                 } else {
                     "推荐标签"

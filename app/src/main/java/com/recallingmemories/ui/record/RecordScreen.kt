@@ -81,6 +81,7 @@ import com.recallingmemories.data.model.PersonEntity
 import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.DailyPromptProvider
 import com.recallingmemories.domain.model.RecordTemplate
+import com.recallingmemories.domain.usecase.TagOperations
 import com.recallingmemories.service.PrivacyConsentManager
 import com.recallingmemories.ui.component.AddTagBottomSheet
 import com.recallingmemories.ui.component.AttachmentOptionCard
@@ -136,6 +137,15 @@ fun RecordScreen(
     val attachments = viewModel.attachments
     val availablePeople = viewModel.availablePeople
     val tags = viewModel.tags
+    val pinnedTags = viewModel.pinnedTags
+    val quickTagCandidates = remember(pinnedTags.toList(), tags.toList()) {
+        TagOperations.quickTags(
+            pinned = pinnedTags.toList(),
+            defaults = listOf("午后", "顿悟", "激动", "平静", "怅然"),
+            selected = tags.toList(),
+            limit = 8
+        )
+    }
     val savedDrafts by viewModel.savedDrafts
     val pendingResumeDraft by viewModel.pendingResumeDraft
     val currentDraftId by viewModel.currentDraftId
@@ -634,16 +644,24 @@ fun RecordScreen(
                     }
                 }
 
-                val defaultTags = listOf("午后", "顿悟", "激动", "平静", "怅然")
-                defaultTags.filter { it !in tags }.forEach { tag ->
+                quickTagCandidates.forEach { tag ->
+                    val isPinned = tag in pinnedTags
                     Surface(
                         onClick = { viewModel.addTag(tag) },
                         shape = RoundedCornerShape(AppRadius.chip),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (isPinned) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        },
+                        contentColor = if (isPinned) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                     ) {
                         Text(
-                            text = tag,
+                            text = if (isPinned) "★ $tag" else tag,
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium
@@ -1050,7 +1068,8 @@ fun RecordScreen(
             existingTags = tags,
             onDismiss = { showAddTagSheet = false },
             onTagAdded = { viewModel.addTag(it) },
-            recentTags = viewModel.recentTags.toList()
+            recentTags = viewModel.recentTags.toList(),
+            pinnedTags = pinnedTags.toList()
         )
     }
 

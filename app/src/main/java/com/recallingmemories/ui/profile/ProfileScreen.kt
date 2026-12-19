@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.People
@@ -66,6 +67,7 @@ fun ProfileScreen(
     onAboutClick: () -> Unit = {},
     onNotificationSettingsClick: () -> Unit = {},
     onPeopleManagementClick: () -> Unit = {},
+    onTagManagementClick: () -> Unit = {},
     onCloudSyncClick: () -> Unit = {},
     onExportClick: () -> Unit = {},
     onOnThisDayClick: () -> Unit = {},
@@ -145,6 +147,15 @@ fun ProfileScreen(
                     subtitle = "维护记忆中的人",
                     status = if (peopleCount.isNotEmpty()) "${peopleCount.size}人" else null,
                     onClick = onPeopleManagementClick
+                )
+
+                SettingsDivider()
+
+                SettingsRow(
+                    icon = Icons.Default.LocalOffer,
+                    title = "标签管理",
+                    subtitle = "重命名、合并或删除标签",
+                    onClick = onTagManagementClick
                 )
             }
 

@@ -46,6 +46,7 @@ import com.recallingmemories.ui.profile.LegalTextScreen
 import com.recallingmemories.ui.profile.UserManualScreen
 import com.recallingmemories.ui.report.ReportScreen
 import com.recallingmemories.ui.settings.ThemeSettingsScreen
+import com.recallingmemories.ui.tags.TagManagementScreen
 
 @Composable
 fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
@@ -204,6 +205,7 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
                             "on_this_day" -> Screen.OnThisDay.route
                             "export" -> Screen.Export.route
                             "people_management" -> Screen.PeopleManagement.route
+                            "tags" -> Screen.TagManagement.route
                             "cloud_sync" -> Screen.CloudSyncSettings.route
                             else -> return@TimelineScreen
                         }
@@ -266,6 +268,7 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
                     onAboutClick = { navController.navigate(Screen.About.route) },
                     onNotificationSettingsClick = { navController.navigate(Screen.NotificationSettings.route) },
                     onPeopleManagementClick = { navController.navigate(Screen.PeopleManagement.route) },
+                    onTagManagementClick = { navController.navigate(Screen.TagManagement.route) },
                     onCloudSyncClick = { navController.navigate(Screen.CloudSyncSettings.route) },
                     onExportClick = { navController.navigate(Screen.Export.route) },
                     onOnThisDayClick = { navController.navigate(Screen.OnThisDay.route) },
@@ -337,6 +340,21 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
                     onBackClick = { navController.popBackStack() },
                     onPersonClick = { personId ->
                         navController.navigate(Screen.PersonDetail.createRoute(personId))
+                    }
+                )
+            }
+
+            composable(Screen.TagManagement.route) {
+                TagManagementScreen(
+                    onBackClick = { navController.popBackStack() },
+                    onRecordClick = {
+                        navController.navigate(Screen.Record.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
                     }
                 )
             }

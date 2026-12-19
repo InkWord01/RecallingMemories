@@ -22,6 +22,7 @@ import com.recallingmemories.service.DraftReferences
 import com.recallingmemories.service.DraftService
 import com.recallingmemories.service.LocationService
 import com.recallingmemories.service.SpeechService
+import com.recallingmemories.service.TagSettingsService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +48,8 @@ class RecordViewModel @Inject constructor(
     private val saveMemoryUseCase: SaveMemoryUseCase,
     private val draftService: DraftService,
     private val speechService: SpeechService,
-    private val audioRecorder: AudioRecorder
+    private val audioRecorder: AudioRecorder,
+    private val tagSettingsService: TagSettingsService
 ) : ViewModel() {
 
     val draftText = mutableStateOf("")
@@ -59,6 +61,8 @@ class RecordViewModel @Inject constructor(
     val availablePeople = mutableStateListOf<PersonEntity>()
     /** 历史记忆中出现过的标签（按最近使用排序），用于添加标签时一键补全。 */
     val recentTags = mutableStateListOf<String>()
+    /** 标签管理中置顶的常用标签，记录页默认标签区优先展示。 */
+    val pinnedTags = mutableStateListOf<String>()
     val tags = mutableStateListOf<String>()
     val isSaving = mutableStateOf(false)
     val isLocationLoading = mutableStateOf(false)
@@ -128,6 +132,7 @@ class RecordViewModel @Inject constructor(
         initDraftSession()
         loadPeople()
         loadRecentTags()
+        loadPinnedTags()
     }
 
     /**
@@ -284,6 +289,15 @@ class RecordViewModel @Inject constructor(
                 }
                 recentTags.clear()
                 recentTags.addAll(tags)
+            }
+        }
+    }
+
+    private fun loadPinnedTags() {
+        viewModelScope.launch {
+            tagSettingsService.pinnedTags.collect { pinned ->
+                pinnedTags.clear()
+                pinnedTags.addAll(pinned)
             }
         }
     }

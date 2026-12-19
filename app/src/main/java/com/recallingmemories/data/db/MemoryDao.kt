@@ -33,6 +33,10 @@ interface MemoryDao {
     @Query("SELECT * FROM memories WHERE id = :id")
     suspend fun getById(id: String): MemoryEntity?
 
+    /** 供标签批量维护在事务内一次性读取全部记忆。 */
+    @Query("SELECT * FROM memories")
+    suspend fun getAllOnce(): List<MemoryEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(memory: MemoryEntity): Long
 
@@ -42,6 +46,10 @@ interface MemoryDao {
     /** 只更新地点相关列，避免覆盖附件、人物等关联数据。 */
     @Query("UPDATE memories SET locationName = :locationName, latitude = :latitude, longitude = :longitude WHERE id = :id")
     suspend fun updateLocation(id: String, locationName: String?, latitude: Double?, longitude: Double?)
+
+    /** 标签批量维护时只更新 tags 列，避免覆盖其他字段与关联表。 */
+    @Query("UPDATE memories SET tags = :tags WHERE id = :id")
+    suspend fun updateTags(id: String, tags: String)
 
     @Delete
     suspend fun delete(memory: MemoryEntity)

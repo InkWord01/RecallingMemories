@@ -22,12 +22,12 @@ object MemoryMapper {
             UUID.nameUUIDFromBytes(raw.toByteArray(Charsets.UTF_8))
         }
 
-    private fun encodeTags(tags: List<String>): String =
+    fun encodeTags(tags: List<String>): String =
         tags.map { it.trim().replace(",", "，") }
             .filter { it.isNotBlank() }
             .joinToString(TAG_SEPARATOR)
 
-    private fun decodeTags(raw: String?): List<String> =
+    fun decodeTags(raw: String?): List<String> =
         raw?.split(TAG_SEPARATOR)?.map { it.trim() }?.filter { it.isNotBlank() } ?: emptyList()
 
     fun toDomain(entity: MemoryWithRelations): Memory {
