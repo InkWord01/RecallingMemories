@@ -23,10 +23,12 @@ class NotificationService @Inject constructor(
         const val REMINDER_CHANNEL_ID = "daily_reminder"
         const val WEEKLY_CHANNEL_ID = "weekly_digest"
         const val CATCH_UP_CHANNEL_ID = "catch_up_reminder"
+        const val UPDATE_CHANNEL_ID = "app_update"
         const val NOTIFICATION_ID = 1001
         const val REMINDER_NOTIFICATION_ID = 1002
         const val WEEKLY_DIGEST_NOTIFICATION_ID = 1003
         const val CATCH_UP_NOTIFICATION_ID = 1004
+        const val UPDATE_NOTIFICATION_ID = 1005
         const val ACTION_VIEW_MEMORY = "com.recallingmemories.VIEW_MEMORY"
         const val EXTRA_MEMORY_ID = "memory_id"
     }
@@ -41,6 +43,7 @@ class NotificationService @Inject constructor(
         ensureChannel(REMINDER_CHANNEL_ID, "每日记录提醒", "每晚提醒你记录此刻")
         ensureChannel(WEEKLY_CHANNEL_ID, "每周回顾", "每周提醒回顾本周记忆")
         ensureChannel(CATCH_UP_CHANNEL_ID, "补记提醒", "连续多日未记录时提醒你补记")
+        ensureChannel(UPDATE_CHANNEL_ID, "应用更新", "发现新版本时提醒你查看")
     }
 
     private fun ensureChannel(id: String, name: String, description: String) {
@@ -180,6 +183,39 @@ class NotificationService @Inject constructor(
 
         val notificationManager = context.getSystemService(NotificationManager::class.java)
         notificationManager.notify(CATCH_UP_NOTIFICATION_ID, notification)
+    }
+
+    /**
+     * 启动时检查发现新版本：点击打开「关于拾忆」页查看更新说明与下载入口。
+     * 仅在用户开启「启动时检查更新」后才会调用，且同一版本只提醒一次。
+     */
+    fun showUpdateNotification(versionName: String, releaseNotes: String = "") {
+        ensureChannel(UPDATE_CHANNEL_ID, "应用更新", "发现新版本时提醒你查看")
+        val intent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("recallingmemories://about"),
+            context,
+            MainActivity::class.java
+        )
+        val pendingIntent = PendingIntent.getActivity(
+            context, 4, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val summary = releaseNotes.lineSequence()
+            .map { it.trim() }
+            .firstOrNull { it.isNotBlank() && !it.startsWith("#") && !it.startsWith("Build", ignoreCase = true) }
+            ?: "发现新版本 v$versionName，点此查看更新说明"
+        val notification = NotificationCompat.Builder(context, UPDATE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle("发现新版本 v$versionName")
+            .setContentText(summary)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(summary))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .build()
+        val notificationManager = context.getSystemService(NotificationManager::class.java)
+        notificationManager.notify(UPDATE_NOTIFICATION_ID, notification)
     }
 }
 

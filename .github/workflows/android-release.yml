@@ -56,10 +56,25 @@ jobs:
           cd app/build/outputs/apk/release
           sha256sum app-release.apk > app-release.apk.sha256
 
+      - name: Resolve version info
+        id: version
+        run: |
+          VERSION_NAME=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts | head -n1)
+          VERSION_CODE=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts | head -n1)
+          if [ -z "${VERSION_NAME}" ] || [ -z "${VERSION_CODE}" ]; then
+            echo "无法从 app/build.gradle.kts 解析 versionName / versionCode" >&2
+            exit 1
+          fi
+          echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+
       - name: Create GitHub Release and upload APK
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          body: |
+            ## 拾忆 v${{ steps.version.outputs.name }}
+            Build: ${{ steps.version.outputs.code }}
           files: |
             app/build/outputs/apk/release/app-release.apk
             app/build/outputs/apk/release/app-release.apk.sha256

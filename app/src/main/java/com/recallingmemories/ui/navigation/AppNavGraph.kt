@@ -103,7 +103,7 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
 
     val showBottomBar = currentRoute in tabs.map { it.route }
 
-    // 解析启动/新 Intent 的 deep link（recallingmemories://record | on-this-day | memory/{id}），
+    // 解析启动/新 Intent 的 deep link（record | on-this-day | memory/{id} | search | random | about），
     // 来源：通知点击、桌面 widget 等；每次新的 Intent 事件只处理一次。
     var deepLinkHandled by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(intent, intentEventId) {
@@ -120,6 +120,7 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
                 }
             }
             "on-this-day" -> navController.navigate(Screen.OnThisDay.route)
+            "about" -> navController.navigate(Screen.About.route)
             "search" -> navController.navigate(Screen.Search.route)
             "random" -> randomMemoryViewModel.openRandom { memoryId ->
                 if (memoryId != null) {

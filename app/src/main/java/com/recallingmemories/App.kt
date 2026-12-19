@@ -6,7 +6,11 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.service.BackupService
+import com.recallingmemories.domain.model.UpdateCheckState
+import com.recallingmemories.service.NotificationService
 import com.recallingmemories.service.NotificationSettingsService
+import com.recallingmemories.service.UpdateChecker
+import com.recallingmemories.service.UpdateSettingsService
 import com.recallingmemories.service.WidgetSnapshotPublisher
 import com.recallingmemories.ui.theme.ThemeManager
 import com.recallingmemories.worker.WorkScheduler
@@ -39,6 +43,15 @@ class App : Application(), Configuration.Provider {
     @Inject
     lateinit var widgetSnapshotPublisher: WidgetSnapshotPublisher
 
+    @Inject
+    lateinit var updateChecker: UpdateChecker
+
+    @Inject
+    lateinit var updateSettingsService: UpdateSettingsService
+
+    @Inject
+    lateinit var notificationService: NotificationService
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _restoreCompleted = MutableStateFlow(false)
@@ -58,6 +71,7 @@ class App : Application(), Configuration.Provider {
         ThemeManager.init(this)
         // 初始化首次使用日期，供「连续 3 天未记录」补记提醒在没有历史记录时起算。
         notificationSettingsService.getOrInitFirstUseDate(LocalDate.now())
+        checkUpdateOnStartIfNeeded()
 
         // 待恢复备份的替换涉及数据库/附件文件复制与校验，放到 IO 线程执行；
         // MainActivity 通过 SplashScreen 等待 restoreCompleted 后再渲染内容，
@@ -78,6 +92,32 @@ class App : Application(), Configuration.Provider {
                         Log.w("App", "刷新小组件快照失败", t)
                     }
                 }
+            }
+        }
+    }
+
+    /** 仅在用户开启「启动时检查更新」时访问 GitHub Releases；失败静默，不阻塞启动。 */
+    private fun checkUpdateOnStartIfNeeded() {
+        if (!updateSettingsService.checkOnStart) return
+        appScope.launch {
+            try {
+                val state = updateChecker.checkForUpdate()
+                if (state is UpdateCheckState.Available) {
+                    val info = state.info
+                    val code = info.versionCode
+                    val shouldNotify = if (code != null) {
+                        code > updateSettingsService.lastNotifiedVersionCode
+                    } else {
+                        info.versionName != updateSettingsService.lastNotifiedVersionName
+                    }
+                    if (shouldNotify) {
+                        notificationService.showUpdateNotification(info.versionName, info.releaseNotes)
+                        updateSettingsService.lastNotifiedVersionCode = code ?: updateSettingsService.lastNotifiedVersionCode
+                        updateSettingsService.lastNotifiedVersionName = info.versionName
+                    }
+                }
+            } catch (t: Throwable) {
+                Log.w("App", "启动时检查更新失败", t)
             }
         }
     }

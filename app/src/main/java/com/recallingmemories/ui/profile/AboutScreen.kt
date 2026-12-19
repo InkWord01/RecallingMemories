@@ -14,24 +14,39 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.Divider
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.recallingmemories.domain.model.UpdateCheckState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AboutScreen(onBackClick: () -> Unit = {}) {
+fun AboutScreen(
+    onBackClick: () -> Unit = {},
+    viewModel: AboutViewModel = hiltViewModel()
+) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -132,6 +147,14 @@ fun AboutScreen(onBackClick: () -> Unit = {}) {
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            UpdateSection(viewModel = viewModel)
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            HorizontalDivider()
+
+            Spacer(modifier = Modifier.height(16.dp))
+
             // 关于作者
             SectionTitle(text = "关于作者")
             Text(
@@ -151,8 +174,8 @@ fun AboutScreen(onBackClick: () -> Unit = {}) {
             SectionTitle(text = "隐私声明")
             Text(
                 text = "拾忆尊重您的隐私：\n\n" +
-                    "1. 所有数据仅存储在您的设备本地\n" +
-                    "2. 不上传任何用户数据到服务器\n" +
+                    "1. 记忆与附件默认仅存储在您的设备本地，不自动上传\n" +
+                    "2. 仅手动检查更新或开启启动检查（默认关闭）时访问 GitHub Releases API\n" +
                     "3. 位置信息可选，支持模糊定位\n" +
                     "4. 不收集任何个人信息\n" +
                     "5. 完全开源，代码透明",
@@ -177,6 +200,154 @@ fun AboutScreen(onBackClick: () -> Unit = {}) {
             )
 
             Spacer(modifier = Modifier.height(32.dp))
+        }
+    }
+}
+
+@Composable
+private fun UpdateSection(viewModel: AboutViewModel) {
+    val state by viewModel.updateState.collectAsState()
+    val checkOnStart by viewModel.checkOnStart.collectAsState()
+    val uriHandler = LocalUriHandler.current
+
+    SectionTitle(text = "检查更新")
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
+        ) {
+            Text(
+                text = "启动时检查更新",
+                style = MaterialTheme.typography.bodyLarge
+            )
+            Text(
+                text = "默认关闭。开启后仅在启动时访问 GitHub Releases 检查新版本。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = checkOnStart,
+            onCheckedChange = viewModel::setCheckOnStart
+        )
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    when (val s = state) {
+        UpdateCheckState.Idle -> {
+            OutlinedButton(
+                onClick = { viewModel.checkForUpdate() },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("检查更新")
+            }
+        }
+        UpdateCheckState.Checking -> {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "正在检查更新…",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+        is UpdateCheckState.UpToDate -> {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "已是最新版本 v${s.currentVersionName}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { viewModel.checkForUpdate() }) {
+                    Text("重新检查")
+                }
+            }
+        }
+        is UpdateCheckState.Available -> {
+            val info = s.info
+            val targetUrl = info.htmlUrl ?: info.downloadUrl
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer
+                )
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    val buildSuffix = info.versionCode?.let { " (Build $it)" } ?: ""
+                    Text(
+                        text = "发现新版本 v${info.versionName}$buildSuffix",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = info.releaseNotes.ifBlank { "暂无更新说明" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        maxLines = 12,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    if (!targetUrl.isNullOrBlank()) {
+                        Button(
+                            onClick = { runCatching { uriHandler.openUri(targetUrl) } },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("前往下载")
+                        }
+                        Text(
+                            text = "将打开浏览器前往 GitHub Release 页面，不会在应用内静默安装。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f),
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    } else {
+                        Text(
+                            text = "该版本暂未提供下载链接，请前往 GitHub 仓库查看。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+            }
+        }
+        is UpdateCheckState.Failed -> {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "检查失败：${s.message}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+                OutlinedButton(
+                    onClick = { viewModel.checkForUpdate() },
+                    modifier = Modifier.padding(top = 8.dp)
+                ) {
+                    Text("重试")
+                }
+            }
         }
     }
 }
