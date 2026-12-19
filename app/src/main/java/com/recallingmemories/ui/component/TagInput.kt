@@ -67,7 +67,7 @@ fun TagInput(
                     )
                     IconButton(
                         onClick = { onTagRemoved(tag) },
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Clear,

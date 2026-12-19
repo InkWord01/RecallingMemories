@@ -68,6 +68,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -584,13 +586,15 @@ fun RecordScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     listOf(
-                        "B" to "**",
-                        "I" to "*",
-                        "•" to "\n- "
-                    ).forEach { (tool, marker) ->
+                        Triple("B", "**", "加粗"),
+                        Triple("I", "*", "斜体"),
+                        Triple("•", "\n- ", "插入列表")
+                    ).forEach { (tool, marker, label) ->
                         Surface(
                             onClick = { insertAtCursor(marker) },
-                            modifier = Modifier.size(44.dp),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .semantics { contentDescription = label },
                             shape = RoundedCornerShape(12.dp),
                             color = Color.Transparent
                         ) {
@@ -605,7 +609,9 @@ fun RecordScreen(
                     }
                     Surface(
                         onClick = { showEmojiPicker = true },
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .semantics { contentDescription = "插入表情" },
                         shape = RoundedCornerShape(12.dp),
                         color = Color.Transparent
                     ) {
@@ -856,7 +862,7 @@ fun RecordScreen(
                                     message = "已保存到时光",
                                     actionLabel = "查看",
                                     withDismissAction = true,
-                                    duration = SnackbarDuration.Short
+                                    duration = SnackbarDuration.Long
                                 )
                                 if (result == SnackbarResult.ActionPerformed) {
                                     onNavigateToTimeline()
@@ -869,7 +875,7 @@ fun RecordScreen(
                 enabled = canSave && !isSaving,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp),
+                    .heightIn(min = 52.dp),
                 shape = RoundedCornerShape(AppRadius.card),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,

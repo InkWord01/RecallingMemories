@@ -629,19 +629,19 @@ private fun HistoryChip(
                 text = keyword,
                 modifier = Modifier
                     .clickable(onClick = onApply)
-                    .padding(start = 12.dp, top = 7.dp, bottom = 7.dp, end = 2.dp),
+                    .padding(start = 12.dp, top = 14.dp, bottom = 14.dp, end = 2.dp),
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurface
             )
             IconButton(
                 onClick = onRemove,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = "删除搜索记录",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }

@@ -48,6 +48,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -152,6 +154,7 @@ fun MonthCalendarCard(
                                         .padding(2.dp)
                                 ) {
                                     CalendarDayCell(
+                                        month = month,
                                         day = day,
                                         count = dayCounts[day] ?: 0,
                                         selected = selectedDay == day,
@@ -165,7 +168,7 @@ fun MonthCalendarCard(
                                 Spacer(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = 42.dp)
+                                        .heightIn(min = 48.dp)
                                 )
                             }
                         }
@@ -187,6 +190,7 @@ fun MonthCalendarCard(
 
 @Composable
 private fun CalendarDayCell(
+    month: Int,
     day: Int,
     count: Int,
     selected: Boolean,
@@ -220,10 +224,14 @@ private fun CalendarDayCell(
         else -> 4.dp
     }
 
+    val dayDescription = "$month 月 $day 日，" + if (hasRecord) "$count 条记忆" else "无记录" +
+        if (selected) "，已筛选" else ""
     Surface(
         onClick = onClick,
         enabled = hasRecord,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = dayDescription },
         shape = RoundedCornerShape(12.dp),
         color = containerColor,
         border = border
@@ -231,7 +239,7 @@ private fun CalendarDayCell(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 42.dp)
+                .heightIn(min = 48.dp)
                 .padding(vertical = 5.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
@@ -396,10 +404,16 @@ private fun MoodTrendChart(
     val gridColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.16f)
     val baselineColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.30f)
 
+    val chartDescription = if (barMode) {
+        "情绪趋势柱状图，按周汇总，共 ${points.size} 个数据点"
+    } else {
+        "情绪趋势折线图，按天汇总，共 ${points.size} 个数据点"
+    }
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
             .height(140.dp)
+            .semantics { contentDescription = chartDescription }
             .pointerInput(points, axisCount, barMode) {
                 val padPx = 10.dp.toPx()
                 val chartWidth = size.width.toFloat()

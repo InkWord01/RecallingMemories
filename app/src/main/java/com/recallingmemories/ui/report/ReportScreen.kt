@@ -52,6 +52,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -439,7 +441,7 @@ private fun PeriodNavigator(
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .weight(1f)
@@ -535,9 +537,10 @@ private fun SummaryCard(report: MemoryReport) {
                     text = report.periodTitle,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(modifier = Modifier.weight(1f))
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = if (report.periodType == ReportPeriodType.YEAR) "年度报告" else "月度报告",
                     fontSize = 11.sp,
@@ -846,7 +849,10 @@ private fun ReportMoodChart(
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     val dotInner = MaterialTheme.colorScheme.surfaceVariant
     val axisCount = report.moodAxisCount.coerceAtLeast(1)
-    Canvas(modifier = modifier) {
+    val chartDescription = "情绪趋势图，平均 ${report.moodAverage ?: 0} 分，共 ${report.moodTotalCount} 条带心情记录"
+    Canvas(
+        modifier = modifier.semantics { contentDescription = chartDescription }
+    ) {
         val width = size.width
         val height = size.height
         val slotWidth = width / axisCount

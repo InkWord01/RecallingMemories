@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -91,6 +92,7 @@ fun MoodSlider(
                     .fillMaxWidth()
                     .height(44.dp)
                     .semantics {
+                        contentDescription = "心情指数，$moodLabel，${normalizedScore.roundToInt()} 分"
                         progressBarRangeInfo = ProgressBarRangeInfo(normalizedScore, 0f..100f)
                     }
                     .pointerInput(Unit) {

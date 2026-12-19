@@ -67,6 +67,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -356,6 +359,10 @@ fun ShareComposerScreen(
                                         },
                                         shape = RoundedCornerShape(12.dp)
                                     )
+                                    .semantics {
+                                        contentDescription = "使用渐变背景"
+                                        this.selected = selected
+                                    }
                                     .clickable {
                                         options = options.copy(usePhotoCover = false, coverPhotoId = null)
                                     },
@@ -398,6 +405,10 @@ fun ShareComposerScreen(
                                         },
                                         shape = RoundedCornerShape(12.dp)
                                     )
+                                    .semantics {
+                                        contentDescription = "使用第 ${index + 1} 张照片作为封面"
+                                        this.selected = selected
+                                    }
                                     .clickable {
                                         options = options.copy(
                                             usePhotoCover = true,

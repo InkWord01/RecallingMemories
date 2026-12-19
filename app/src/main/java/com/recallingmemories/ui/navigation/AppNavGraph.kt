@@ -1,10 +1,15 @@
 package com.recallingmemories.ui.navigation
 
 import android.content.Intent
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -13,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -128,29 +134,42 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
         contentWindowInsets = WindowInsets.statusBars,
         bottomBar = {
             if (showBottomBar) {
-                BottomNavBar(
-                    tabs = tabs,
-                    currentRoute = currentRoute,
-                    onTabSelected = { tab ->
-                        navController.navigate(tab.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    BottomNavBar(
+                        modifier = Modifier.widthIn(max = 720.dp),
+                        tabs = tabs,
+                        currentRoute = currentRoute,
+                        onTabSelected = { tab ->
+                            navController.navigate(tab.route) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
                             }
-                            launchSingleTop = true
-                            restoreState = true
                         }
-                    }
-                )
+                    )
+                }
             }
         }
     ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = Screen.Record.route,
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
         ) {
+            NavHost(
+                navController = navController,
+                startDestination = Screen.Record.route,
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .widthIn(max = 720.dp)
+                    .fillMaxWidth()
+            ) {
             composable(Screen.Record.route) {
                 RecordScreen(
                     autoLocateSignal = recordLocateSignal,
@@ -450,6 +469,7 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
                 AppLockSettingsScreen(
                     onBackClick = { navController.popBackStack() }
                 )
+            }
             }
         }
     }

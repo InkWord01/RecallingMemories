@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import android.widget.Toast
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -79,9 +80,6 @@ import com.recallingmemories.ui.component.RecordHeader
 import com.recallingmemories.ui.component.recappBackground
 import com.recallingmemories.ui.theme.AppRadius
 import com.recallingmemories.ui.theme.AppSpacing
-import com.recallingmemories.ui.theme.NightGoldInfo
-import com.recallingmemories.ui.theme.NightGoldPrimary
-import com.recallingmemories.ui.theme.NightGoldSuccess
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -336,6 +334,8 @@ private fun MapContent(
     val markerToCluster = remember {
         mutableMapOf<com.amap.api.maps.model.Marker, LocationCluster>()
     }
+    val trailColor = MaterialTheme.colorScheme.primary.toArgb()
+    var renderedTrailColor by remember { mutableStateOf<Int?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         AndroidView(
@@ -365,12 +365,16 @@ private fun MapContent(
                     }
                 }
 
-                if (renderedClusters == clusters && renderedTrajectory == showTrajectory) {
+                if (renderedClusters == clusters &&
+                    renderedTrajectory == showTrajectory &&
+                    renderedTrailColor == trailColor
+                ) {
                     return@AndroidView
                 }
                 val clustersChanged = renderedClusters != clusters
                 renderedClusters = clusters
                 renderedTrajectory = showTrajectory
+                renderedTrailColor = trailColor
 
                 aMap.clear()
                 markerToCluster.clear()
@@ -404,7 +408,7 @@ private fun MapContent(
                             com.amap.api.maps.model.PolylineOptions()
                                 .addAll(ordered)
                                 .width(12f)
-                                .color(0xFF6C9CFF.toInt())
+                                .color(trailColor)
                                 .setDottedLine(false)
                         )
                     }
@@ -608,7 +612,7 @@ private fun EmptyMapState(
                 .height(52.dp),
             shape = RoundedCornerShape(AppRadius.chip),
             colors = ButtonDefaults.buttonColors(
-                containerColor = NightGoldPrimary,
+                containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary
             )
         ) {
@@ -626,8 +630,8 @@ private fun EmptyMapState(
             icon = Icons.Default.MyLocation,
             title = "自动定位",
             description = "点击即进入记录页并自动获取当前位置",
-            iconBackgroundColor = NightGoldInfo.copy(alpha = 0.12f),
-            iconTint = NightGoldInfo,
+            iconBackgroundColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+            iconTint = MaterialTheme.colorScheme.primary,
             onClick = onAutoLocationClick
         )
 
@@ -637,8 +641,8 @@ private fun EmptyMapState(
             icon = Icons.Default.Route,
             title = "轨迹还原",
             description = "多次记录的地点连成专属路线",
-            iconBackgroundColor = NightGoldPrimary.copy(alpha = 0.1f),
-            iconTint = NightGoldPrimary,
+            iconBackgroundColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
+            iconTint = MaterialTheme.colorScheme.primary,
             onClick = { Toast.makeText(context, "记录带位置的回忆后，地图右下角可开启路线连成专属轨迹", Toast.LENGTH_LONG).show() }
         )
 
@@ -648,8 +652,8 @@ private fun EmptyMapState(
             icon = Icons.Default.LocationOn,
             title = "地图浏览",
             description = "在地图上回顾每一段记忆",
-            iconBackgroundColor = NightGoldSuccess.copy(alpha = 0.12f),
-            iconTint = NightGoldSuccess,
+            iconBackgroundColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f),
+            iconTint = MaterialTheme.colorScheme.tertiary,
             onClick = { Toast.makeText(context, "记录足迹后即可在地图上浏览", Toast.LENGTH_SHORT).show() }
         )
 
@@ -690,7 +694,7 @@ private fun CurrentLocationCard(
                     Icon(
                         imageVector = Icons.Default.MyLocation,
                         contentDescription = null,
-                        tint = NightGoldInfo,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -733,7 +737,7 @@ private fun CurrentLocationCard(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(AppRadius.chip),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = NightGoldPrimary,
+                            containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         )
                     ) {
@@ -745,7 +749,7 @@ private fun CurrentLocationCard(
                         CircularProgressIndicator(
                             modifier = Modifier.size(14.dp),
                             strokeWidth = 2.dp,
-                            color = NightGoldInfo
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
