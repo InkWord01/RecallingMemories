@@ -78,6 +78,12 @@ class RecordViewModel @Inject constructor(
         /** 记录文本上限（与 RecordScreen 计数器 500 一致）。 */
         const val MAX_TEXT_LENGTH = 500
         private const val DRAFT_DEBOUNCE_MS = 300L
+
+        /** 按 Unicode 码点截断，避免把 emoji 的代理对从中间截断导致乱码或光标异常。 */
+        fun limitText(text: String): String {
+            if (text.codePointCount(0, text.length) <= MAX_TEXT_LENGTH) return text
+            return text.substring(0, text.offsetByCodePoints(0, MAX_TEXT_LENGTH))
+        }
     }
 
     init {
@@ -210,7 +216,7 @@ class RecordViewModel @Inject constructor(
 
     fun updateDraft(text: String) {
         // 500 字上限生效：超出截断（UI 计数器在 >450 时变红，但原实现并未真正限制）。
-        draftText.value = if (text.length > MAX_TEXT_LENGTH) text.take(MAX_TEXT_LENGTH) else text
+        draftText.value = limitText(text)
         persistDraft()
     }
 
@@ -251,8 +257,7 @@ class RecordViewModel @Inject constructor(
 
     /** 在当前文本末尾追加内容（表情/语音转写/markdown 标记等）。 */
     fun appendToText(insert: String) {
-        val combined = draftText.value + insert
-        draftText.value = if (combined.length > MAX_TEXT_LENGTH) combined.take(MAX_TEXT_LENGTH) else combined
+        draftText.value = limitText(draftText.value + insert)
         persistDraft()
     }
 
@@ -287,8 +292,13 @@ class RecordViewModel @Inject constructor(
 
     fun appendToDraft(text: String) {
         val combined = if (draftText.value.isEmpty()) text else "${draftText.value} $text"
-        draftText.value = if (combined.length > MAX_TEXT_LENGTH) combined.take(MAX_TEXT_LENGTH) else combined
+        draftText.value = limitText(combined)
         persistDraft()
+    }
+
+    /** 清空语音识别结果（UI 已在光标处插入转写文本后调用）。 */
+    fun clearSpeechTranscript() {
+        speechService.clearTranscript()
     }
 
     /**

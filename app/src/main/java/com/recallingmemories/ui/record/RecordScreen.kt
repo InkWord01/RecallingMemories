@@ -64,7 +64,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -123,6 +125,29 @@ fun RecordScreen(
     // 语音聆听弹窗：权限授予后打开，识别完成/取消后关闭。
     var showSpeechDialog by rememberSaveable { mutableStateOf(false) }
 
+    // 文本输入使用 TextFieldValue 自行维护选区与组合输入，避免 emoji 等双码元字符插入时光标/内容错位。
+    var textFieldValue by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(draftText))
+    }
+
+    // ViewModel 侧被清空、语音转写或外部恢复时同步到输入框，并尽量把光标落在新内容之后。
+    LaunchedEffect(draftText) {
+        if (draftText != textFieldValue.text) {
+            textFieldValue = syncTextFieldValue(textFieldValue, draftText)
+        }
+    }
+
+    fun insertAtCursor(insert: String) {
+        val current = textFieldValue
+        val start = current.selection.min.coerceIn(0, current.text.length)
+        val end = current.selection.max.coerceIn(start, current.text.length)
+        val replaced = current.text.replaceRange(start, end, insert)
+        val cursor = (start + insert.length).coerceAtMost(replaced.length)
+        val limited = limitTextFieldValue(TextFieldValue(replaced, TextRange(cursor)))
+        textFieldValue = limited
+        viewModel.updateDraft(limited.text)
+    }
+
     // 一次多选照片，减少选完一张再次点「照片」的重复操作。
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
@@ -157,7 +182,7 @@ fun RecordScreen(
     }
 
     val canSave = draftText.isNotBlank() || attachments.isNotEmpty()
-    val charCount = draftText.length
+    val charCount = draftText.codePointCount(0, draftText.length)
     val anchorName = spacetimeAnchor?.locationName
     val locationHint = when {
         isLocationLoading -> "定位中…"
@@ -209,7 +234,7 @@ fun RecordScreen(
                                 if (text.isBlank()) {
                                     Toast.makeText(context, "剪贴板为空", Toast.LENGTH_SHORT).show()
                                 } else {
-                                    viewModel.appendToDraft(text)
+                                    insertAtCursor(text)
                                     Toast.makeText(context, "已粘贴剪贴板内容", Toast.LENGTH_SHORT).show()
                                 }
                             }
@@ -252,8 +277,12 @@ fun RecordScreen(
                     )
             ) {
                 OutlinedTextField(
-                    value = draftText,
-                    onValueChange = { viewModel.updateDraft(it) },
+                    value = textFieldValue,
+                    onValueChange = { newValue ->
+                        val limited = limitTextFieldValue(newValue)
+                        textFieldValue = limited
+                        viewModel.updateDraft(limited.text)
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 140.dp),
@@ -299,7 +328,7 @@ fun RecordScreen(
                         "•" to "\n- "
                     ).forEach { (tool, marker) ->
                         Surface(
-                            onClick = { viewModel.appendToText(marker) },
+                            onClick = { insertAtCursor(marker) },
                             modifier = Modifier.size(44.dp),
                             shape = RoundedCornerShape(12.dp),
                             color = Color.Transparent
@@ -681,7 +710,7 @@ fun RecordScreen(
     if (showEmojiPicker) {
         EmojiPickerBottomSheet(
             onDismiss = { showEmojiPicker = false },
-            onEmojiSelected = { emoji -> viewModel.appendToText(emoji) }
+            onEmojiSelected = { emoji -> insertAtCursor(emoji) }
         )
     }
 
@@ -706,7 +735,9 @@ fun RecordScreen(
             transcript = speechTranscript,
             isRecording = isRecording,
             onInsert = {
-                viewModel.appendTranscriptToDraft()
+                val transcript = speechTranscript
+                if (transcript.isNotBlank()) insertAtCursor(transcript)
+                viewModel.clearSpeechTranscript()
                 viewModel.stopListening()
                 showSpeechDialog = false
             },
@@ -843,6 +874,45 @@ private fun PeoplePickerDialog(
             }
         }
     )
+}
+
+/** 按码点限制输入长度，并把超出范围的选区收回到文本末尾。 */
+private fun limitTextFieldValue(value: TextFieldValue): TextFieldValue {
+    val text = value.text
+    if (text.codePointCount(0, text.length) <= RecordViewModel.MAX_TEXT_LENGTH) return value
+    val end = text.offsetByCodePoints(0, RecordViewModel.MAX_TEXT_LENGTH)
+    val limitedText = text.substring(0, end)
+    return value.copy(
+        text = limitedText,
+        selection = TextRange(
+            value.selection.start.coerceAtMost(end),
+            value.selection.end.coerceAtMost(end)
+        ),
+        composition = null
+    )
+}
+
+/**
+ * ViewModel 侧文本变化（清空/外部追加/恢复草稿）时，计算新旧文本的公共前后缀，
+ * 把光标放到实际变更内容之后，避免每次外部更新都跳回开头或末尾。
+ */
+private fun syncTextFieldValue(current: TextFieldValue, newText: String): TextFieldValue {
+    if (newText == current.text) return current
+    if (newText.isEmpty()) return TextFieldValue("")
+    val old = current.text
+    val minLength = minOf(old.length, newText.length)
+    var prefix = 0
+    while (prefix < minLength && old[prefix] == newText[prefix]) prefix++
+    var suffix = 0
+    while (
+        suffix < old.length - prefix &&
+        suffix < newText.length - prefix &&
+        old[old.length - 1 - suffix] == newText[newText.length - 1 - suffix]
+    ) {
+        suffix++
+    }
+    val cursor = (newText.length - suffix).coerceIn(prefix, newText.length)
+    return current.copy(text = newText, selection = TextRange(cursor), composition = null)
 }
 
 private fun AttachmentEntity.toDomainAttachment(): Attachment {
