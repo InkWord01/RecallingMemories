@@ -56,6 +56,7 @@ class AttachmentStore @Inject constructor(
         fun deleteFile(path: String) {
             try {
                 val file = resolveFile(path)
+                appContext?.let { ThumbnailGenerator.deleteThumbnail(it, file) }
                 if (file.exists()) file.delete()
             } catch (_: Exception) {
             }
@@ -104,10 +105,16 @@ class AttachmentStore @Inject constructor(
                     tempFile.copyTo(finalFile, overwrite = true)
                     tempFile.delete()
                 }
+                val thumbnailPath = if (kindRaw == "photo") {
+                    ThumbnailGenerator.ensurePhotoThumbnail(context, finalFile)?.absolutePath
+                } else {
+                    null
+                }
                 com.recallingmemories.data.model.AttachmentEntity(
                     id = UUID.randomUUID().toString(),
                     kindRaw = kindRaw,
                     path = filename,
+                    thumbnailPath = thumbnailPath,
                     createdAt = System.currentTimeMillis()
                 )
             } catch (e: Exception) {
@@ -143,10 +150,16 @@ class AttachmentStore @Inject constructor(
                     tempFile.copyTo(finalFile, overwrite = true)
                     tempFile.delete()
                 }
+                val thumbnailPath = if (kindRaw == "photo") {
+                    appContext?.let { ThumbnailGenerator.ensurePhotoThumbnail(it, finalFile)?.absolutePath }
+                } else {
+                    null
+                }
                 com.recallingmemories.data.model.AttachmentEntity(
                     id = UUID.randomUUID().toString(),
                     kindRaw = kindRaw,
                     path = filename,
+                    thumbnailPath = thumbnailPath,
                     createdAt = System.currentTimeMillis()
                 )
             } catch (e: Exception) {

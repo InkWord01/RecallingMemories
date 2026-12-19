@@ -40,6 +40,7 @@ import coil.compose.AsyncImage
 import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.service.AttachmentStore
+import com.recallingmemories.ui.component.PhotoThumbnail
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -91,10 +92,10 @@ fun TimelineDetailSheet(
             if (cover != null) {
                 val coverFile = remember(cover.path) { AttachmentStore.resolveFile(cover.path) }
                 if (coverFile.exists()) {
-                    AsyncImage(
-                        model = coverFile,
+                    PhotoThumbnail(
+                        path = cover.path,
+                        thumbnailPath = cover.thumbnailPath,
                         contentDescription = "记忆照片",
-                        contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(200.dp)

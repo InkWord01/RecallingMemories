@@ -21,63 +21,46 @@ class TimelineGroupingUseCase @Inject constructor() {
     operator fun invoke(memories: List<Memory>): List<MemoryGroup> {
         if (memories.isEmpty()) return emptyList()
 
-        val cal = Calendar.getInstance()
-        val now = Date()
-        val buckets = mutableMapOf<String, Pair<Date, MutableList<Memory>>>()
+        // 预先计算「今天/昨天/本周/本月/今年」边界，循环内复用同一个 Calendar，
+        // 把每条记忆的多次 Calendar 分配降到 0，万条数据分组仍为毫秒级。
+        val nowCal = Calendar.getInstance()
+        val todayYear = nowCal.get(Calendar.YEAR)
+        val todayDayOfYear = nowCal.get(Calendar.DAY_OF_YEAR)
+        val yesterdayCal = (nowCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
+        val yesterdayYear = yesterdayCal.get(Calendar.YEAR)
+        val yesterdayDayOfYear = yesterdayCal.get(Calendar.DAY_OF_YEAR)
+        val weekYear = nowCal.getWeekYear()
+        val weekOfYear = nowCal.get(Calendar.WEEK_OF_YEAR)
+        val month = nowCal.get(Calendar.MONTH)
+        val memCal = Calendar.getInstance()
 
+        val buckets = LinkedHashMap<String, Pair<Date, MutableList<Memory>>>()
         for (memory in memories) {
-            val key = bucketKey(memory.createdAt, now, cal)
+            val date = memory.createdAt
+            memCal.time = date
+            val y = memCal.get(Calendar.YEAR)
+            val day = memCal.get(Calendar.DAY_OF_YEAR)
+            val key = when {
+                y == todayYear && day == todayDayOfYear -> "今天"
+                y == yesterdayYear && day == yesterdayDayOfYear -> "昨天"
+                memCal.getWeekYear() == weekYear && memCal.get(Calendar.WEEK_OF_YEAR) == weekOfYear -> "本周"
+                y == todayYear && memCal.get(Calendar.MONTH) == month -> "本月"
+                y == todayYear -> monthFormat.format(date)
+                else -> yearMonthFormat.format(date)
+            }
             val existing = buckets[key]
             if (existing != null) {
                 existing.second.add(memory)
-                if (memory.createdAt > existing.first) {
-                    buckets[key] = memory.createdAt to existing.second
+                if (date > existing.first) {
+                    buckets[key] = date to existing.second
                 }
             } else {
-                buckets[key] = memory.createdAt to mutableListOf(memory)
+                buckets[key] = date to mutableListOf(memory)
             }
         }
 
         return buckets.map { (title, pair) ->
             MemoryGroup(title = title, items = pair.second, representative = pair.first)
         }.sortedByDescending { it.representative }
-    }
-
-    private fun bucketKey(date: Date, now: Date, cal: Calendar): String {
-        if (cal.isSameDay(date, now)) return "今天"
-
-        val yesterday = Calendar.getInstance().apply { time = now; add(Calendar.DAY_OF_MONTH, -1) }
-        if (cal.isSameDay(date, yesterday.time)) return "昨天"
-
-        if (isSameWeek(date, now, cal)) return "本周"
-
-        val memCal = Calendar.getInstance().apply { time = date }
-        val nowCal = Calendar.getInstance().apply { time = now }
-        if (memCal.get(Calendar.YEAR) == nowCal.get(Calendar.YEAR) &&
-            memCal.get(Calendar.MONTH) == nowCal.get(Calendar.MONTH)) {
-            return "本月"
-        }
-
-        if (memCal.get(Calendar.YEAR) == nowCal.get(Calendar.YEAR)) {
-            return monthFormat.format(date)
-        }
-
-        return yearMonthFormat.format(date)
-    }
-
-    private fun Calendar.isSameDay(date1: Date, date2: Date): Boolean {
-        val cal1 = Calendar.getInstance().apply { time = date1 }
-        val cal2 = Calendar.getInstance().apply { time = date2 }
-        return cal1.get(Calendar.YEAR) == cal2.get(Calendar.YEAR) &&
-            cal1.get(Calendar.DAY_OF_YEAR) == cal2.get(Calendar.DAY_OF_YEAR)
-    }
-
-    private fun isSameWeek(date1: Date, date2: Date, cal: Calendar): Boolean {
-        val cal1 = Calendar.getInstance().apply { time = date1 }
-        val cal2 = Calendar.getInstance().apply { time = date2 }
-        // 用 weekYear（周所属年）而非 Calendar.YEAR，避免跨年同一周
-        // （如 12/30 与次年 1/1）被拆成两组。
-        return cal1.get(Calendar.WEEK_OF_YEAR) == cal2.get(Calendar.WEEK_OF_YEAR) &&
-            cal1.getWeekYear() == cal2.getWeekYear()
     }
 }

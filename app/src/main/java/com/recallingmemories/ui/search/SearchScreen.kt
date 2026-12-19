@@ -88,6 +88,7 @@ import com.recallingmemories.domain.model.SearchDatePreset
 import com.recallingmemories.domain.model.SearchFilters
 import com.recallingmemories.domain.model.SearchSortOrder
 import com.recallingmemories.service.AttachmentStore
+import com.recallingmemories.ui.component.PhotoThumbnail
 import com.recallingmemories.ui.component.EmptyStateView
 import com.recallingmemories.ui.component.recappBackground
 import com.recallingmemories.ui.theme.AppRadius
@@ -725,19 +726,22 @@ private fun SearchResultRow(
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
             ) {
-                val imageModel = remember(imagePath) {
-                    if (imagePath.startsWith("content://")) {
-                        Uri.parse(imagePath)
-                    } else {
-                        AttachmentStore.resolveFile(imagePath)
-                    }
+                if (photo.path.startsWith("content://")) {
+                    val imageModel = remember(photo.path) { Uri.parse(photo.path) }
+                    AsyncImage(
+                        model = imageModel,
+                        contentDescription = "记忆照片",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    PhotoThumbnail(
+                        path = photo.path,
+                        thumbnailPath = photo.thumbnailPath,
+                        contentDescription = "记忆照片",
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
-                AsyncImage(
-                    model = imageModel,
-                    contentDescription = "记忆照片",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
             }
         }
 

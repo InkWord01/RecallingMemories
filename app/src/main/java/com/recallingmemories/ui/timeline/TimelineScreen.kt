@@ -61,6 +61,7 @@ import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.ui.component.EmptyStateView
+import com.recallingmemories.ui.component.PhotoThumbnail
 import com.recallingmemories.ui.component.MonthSelector
 import com.recallingmemories.ui.component.RecordHeader
 import com.recallingmemories.ui.component.StatChip
@@ -610,10 +611,10 @@ private fun TimelineRecordCard(
                 val coverFile = remember(cover.path) { AttachmentStore.resolveFile(cover.path) }
                 if (coverFile.exists()) {
                     Spacer(modifier = Modifier.height(10.dp))
-                    AsyncImage(
-                        model = coverFile,
+                    PhotoThumbnail(
+                        path = cover.path,
+                        thumbnailPath = cover.thumbnailPath,
                         contentDescription = "记忆照片",
-                        contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(156.dp)

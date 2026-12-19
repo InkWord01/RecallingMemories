@@ -23,9 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.service.AttachmentStore
 import java.io.File
@@ -81,12 +79,11 @@ private fun ThumbnailItem(
         when (attachment.kind) {
             Attachment.Kind.PHOTO, Attachment.Kind.LIVE_PHOTO -> {
                 if (file.exists()) {
-                    // 直接给 Coil 传 File：由 Coil 在后台按目标尺寸采样解码并缓存，避免主线程整文件读入内存。
-                    AsyncImage(
-                        model = file,
+                    PhotoThumbnail(
+                        path = attachment.path,
+                        thumbnailPath = attachment.thumbnailPath,
                         contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
             }
