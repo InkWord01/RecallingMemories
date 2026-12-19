@@ -7,10 +7,12 @@ import com.recallingmemories.domain.mapper.MemoryMapper
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.usecase.OnThisDayUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class OnThisDayGroup(
@@ -37,20 +39,21 @@ class OnThisDayViewModel @Inject constructor(
     private fun loadMemories() {
         viewModelScope.launch {
             memoryRepository.getAllWithRelations().collect { entities ->
-                val memories = entities.map { MemoryMapper.toDomain(it) }
-                val matches = onThisDayUseCase(memories)
+                val (matches, groupedByYear) = withContext(Dispatchers.Default) {
+                    val memories = entities.map { MemoryMapper.toDomain(it) }
+                    val matched = onThisDayUseCase(memories)
+                    val groups = matched.groupBy { memory ->
+                        val cal = java.util.Calendar.getInstance().apply { time = memory.createdAt }
+                        cal.get(java.util.Calendar.YEAR)
+                    }.map { (year, yearMemories) ->
+                        OnThisDayGroup(
+                            year = year,
+                            memories = yearMemories.sortedByDescending { it.createdAt }
+                        )
+                    }.sortedByDescending { it.year }
+                    matched to groups
+                }
                 _todayMatchCount.value = matches.size
-
-                val groupedByYear = matches.groupBy { memory ->
-                    val cal = java.util.Calendar.getInstance().apply { time = memory.createdAt }
-                    cal.get(java.util.Calendar.YEAR)
-                }.map { (year, yearMemories) ->
-                    OnThisDayGroup(
-                        year = year,
-                        memories = yearMemories.sortedByDescending { it.createdAt }
-                    )
-                }.sortedByDescending { it.year }
-
                 _groups.value = groupedByYear
             }
         }

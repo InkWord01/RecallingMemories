@@ -18,7 +18,7 @@ import com.recallingmemories.data.model.PersonEntity
         MemoryPersonCrossRef::class
     ],
     version = 2,
-    exportSchema = false
+    exportSchema = true
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -27,6 +27,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun attachmentDao(): AttachmentDao
 
     companion object {
+        const val DB_VERSION = 2
+
         /**
          * v1 → v2：为 memory_person_cross_ref 的 personId / memoryId 建立索引，
          * 避免关联查询时的全表扫描，并满足外键列需建索引的建议。

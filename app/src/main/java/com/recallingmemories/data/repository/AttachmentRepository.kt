@@ -3,8 +3,9 @@ package com.recallingmemories.data.repository
 import com.recallingmemories.data.db.AttachmentDao
 import com.recallingmemories.data.model.AttachmentEntity
 import com.recallingmemories.service.AttachmentStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -14,6 +15,9 @@ class AttachmentRepository @Inject constructor(
 ) {
     fun getByMemoryId(memoryId: String): Flow<List<AttachmentEntity>> =
         attachmentDao.getByMemoryId(memoryId)
+
+    suspend fun getByMemoryIdOnce(memoryId: String): List<AttachmentEntity> =
+        attachmentDao.getByMemoryIdOnce(memoryId)
 
     suspend fun getById(id: String): AttachmentEntity? =
         attachmentDao.getById(id)
@@ -25,23 +29,23 @@ class AttachmentRepository @Inject constructor(
         attachmentDao.update(attachment)
 
     suspend fun delete(attachment: AttachmentEntity) {
-        AttachmentStore.deleteFile(attachment.path)
+        // 先删除数据库记录，成功后再清理磁盘文件，避免 DB 删除失败时文件已不可恢复。
         attachmentDao.delete(attachment)
+        withContext(Dispatchers.IO) { AttachmentStore.deleteFile(attachment.path) }
     }
 
     suspend fun deleteById(id: String) {
         attachmentDao.getById(id)?.let { attachment ->
-            AttachmentStore.deleteFile(attachment.path)
-            attachmentDao.deleteById(id)
+            attachmentDao.delete(attachment)
+            withContext(Dispatchers.IO) { AttachmentStore.deleteFile(attachment.path) }
         }
     }
 
     suspend fun deleteByMemoryId(memoryId: String) {
-        // 用 first() 只取一次，避免对热 Flow collect 永久挂起（原实现里下面的
-        // deleteByMemoryId 永远到不了，且文件不会被删除）。
-        attachmentDao.getByMemoryId(memoryId).first().forEach { attachment ->
-            AttachmentStore.deleteFile(attachment.path)
-        }
+        val attachments = attachmentDao.getByMemoryIdOnce(memoryId)
         attachmentDao.deleteByMemoryId(memoryId)
+        withContext(Dispatchers.IO) {
+            attachments.forEach { AttachmentStore.deleteFile(it.path) }
+        }
     }
 }

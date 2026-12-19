@@ -1,6 +1,5 @@
 package com.recallingmemories.ui.map
 
-import android.location.Location
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.recallingmemories.data.repository.MemoryRepository
@@ -8,10 +7,13 @@ import com.recallingmemories.domain.mapper.MemoryMapper
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.service.LocationService
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class LocationCluster(
@@ -45,26 +47,33 @@ class MapViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             memoryRepository.getAllWithRelations().collect { entities ->
-                val memories = entities.map { MemoryMapper.toDomain(it) }
-                _clusters.value = clusterMemories(memories)
+                // 映射与聚类放到 Default 线程，避免记忆数量多时阻塞主线程。
+                val clusters = withContext(Dispatchers.Default) {
+                    val memories = entities.map { MemoryMapper.toDomain(it) }
+                    clusterMemories(memories)
+                }
+                _clusters.value = clusters
             }
         }
         fetchCurrentLocation()
     }
 
     fun fetchCurrentLocation() {
+        if (_isLocationLoading.value) return
         viewModelScope.launch {
             _isLocationLoading.value = true
             try {
-                val location: Location? = locationService.requestCurrentLocation()
+                // requestCurrentLocation 已优先返回高德 POI/地址，仅在缺失时用 Geocoder 兜底。
+                val location = locationService.requestCurrentLocation()
                 if (location != null) {
-                    val address = locationService.reverseGeocode(location)
                     _currentLocation.value = CurrentLocation(
                         latitude = location.latitude,
                         longitude = location.longitude,
-                        address = address
+                        address = location.name
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
             } finally {
                 _isLocationLoading.value = false

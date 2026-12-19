@@ -1,7 +1,12 @@
 package com.recallingmemories.ui.share
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -32,17 +36,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.recallingmemories.service.ShareCardRenderer
 import com.recallingmemories.service.ShareSheetHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,26 +62,86 @@ fun ShareComposerScreen(
 ) {
     var selectedTemplate by remember { mutableStateOf(ShareCardRenderer.Template.MINIMAL) }
     var renderedImage by remember { mutableStateOf<ByteArray?>(null) }
+    var previewBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    var renderFailed by remember { mutableStateOf(false) }
+    var pendingGalleryData by remember { mutableStateOf<ByteArray?>(null) }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val galleryPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val data = pendingGalleryData
+        pendingGalleryData = null
+        if (granted && data != null) {
+            scope.launch {
+                val ok = ShareSheetHelper.saveToGallery(context, data)
+                ShareSheetHelper.toastSaveResult(context, ok)
+            }
+        } else if (!granted) {
+            Toast.makeText(context, "未授予存储权限，无法保存到相册", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     LaunchedEffect(memoryId, selectedTemplate) {
+        renderFailed = false
         viewModel.renderCard(memoryId, selectedTemplate) { image ->
             renderedImage = image
+            renderFailed = image == null
+            if (image == null) {
+                Toast.makeText(context, "无法生成分享卡片，请返回重试", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    // 预览解码只做一次并放到 Default 线程，避免每次重组都 decode 1080×1440 位图。
+    LaunchedEffect(renderedImage) {
+        val data = renderedImage
+        previewBitmap = if (data == null) {
+            null
+        } else {
+            withContext(Dispatchers.Default) {
+                BitmapFactory.decodeByteArray(data, 0, data.size)?.asImageBitmap()
+            }
         }
     }
 
     fun shareViaSystem(title: String = "分享到") {
-        renderedImage?.let { data ->
+        val data = renderedImage
+        if (data == null) {
+            Toast.makeText(
+                context,
+                if (renderFailed) "无法生成分享卡片，请返回重试" else "卡片生成中，请稍候",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        scope.launch {
             val ok = ShareSheetHelper.shareImage(
                 context = context,
                 imageData = data,
                 title = title
             )
             if (!ok) {
-                Toast.makeText(context, "暂无可分享的内容", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "分享失败，请重试", Toast.LENGTH_SHORT).show()
             }
-        } ?: run {
-            Toast.makeText(context, "卡片生成中，请稍候", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun saveToGalleryWithPermission(data: ByteArray) {
+        val needsLegacyPermission = Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) != PackageManager.PERMISSION_GRANTED
+        if (needsLegacyPermission) {
+            pendingGalleryData = data
+            galleryPermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            scope.launch {
+                val ok = ShareSheetHelper.saveToGallery(context, data)
+                ShareSheetHelper.toastSaveResult(context, ok)
+            }
         }
     }
 
@@ -95,10 +164,9 @@ fun ShareComposerScreen(
                 .verticalScroll(rememberScrollState())
         ) {
             // Preview
-            renderedImage?.let { data ->
-                val bitmap = BitmapFactory.decodeByteArray(data, 0, data.size)
+            previewBitmap?.let { bitmap ->
                 Image(
-                    bitmap = bitmap.asImageBitmap(),
+                    bitmap = bitmap,
                     contentDescription = "卡片预览",
                     modifier = Modifier
                         .fillMaxWidth()
@@ -156,7 +224,9 @@ fun ShareComposerScreen(
                 // 统一走系统分享面板：可分享到微信、QQ、微博等任意支持图片的目标 App。
                 Button(
                     onClick = { shareViaSystem() },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary
                     )
@@ -172,13 +242,15 @@ fun ShareComposerScreen(
                 ) {
                     OutlinedButton(
                         onClick = {
-                            // 真正写入系统相册 MediaStore（Pictures/拾忆分享），而非弹分享面板
                             val data = renderedImage
                             if (data == null) {
-                                Toast.makeText(context, "卡片生成中，请稍候", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    if (renderFailed) "无法生成分享卡片，请返回重试" else "卡片生成中，请稍候",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             } else {
-                                val ok = ShareSheetHelper.saveToGallery(context, data)
-                                ShareSheetHelper.toastSaveResult(context, ok)
+                                saveToGalleryWithPermission(data)
                             }
                         },
                         modifier = Modifier.weight(1f)

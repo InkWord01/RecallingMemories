@@ -13,7 +13,7 @@ The repository is a single-module Android project:
 - Package / application ID: `com.recallingmemories`
 - Min SDK 26; compile/target SDK 35
 - Java/Kotlin target 17
-- Gradle wrapper `gradlew.bat` on Gradle 8.2 (AGP 8.7.3, Kotlin 2.0.21, Compose compiler plugin)
+- Gradle wrapper `gradlew.bat` on Gradle 8.9 (AGP 8.7.3, Kotlin 2.0.21, Compose compiler plugin)
 
 ## Common commands
 
@@ -50,20 +50,21 @@ Use the checked-in wrapper. In this Windows repository from bash, invoke it as `
 ./gradlew.bat check
 ```
 
-There are currently no Kotlin files under `app/src/test` or `app/src/androidTest`; the top-level `test/` directory contains image files, not Gradle tests. The wrapper fetches via Aliyun mirrors (see `settings.gradle.kts`) for fast builds in China.
+There are now JVM unit tests under `app/src/test` for `SearchMemoriesUseCase` and `OnThisDayUseCase`; the top-level `test/` directory contains image files, not Gradle tests. The wrapper fetches via Aliyun mirrors (see `settings.gradle.kts`) for fast builds in China.
 
 ## Architecture
 
-Jetpack Compose app with MVVM-style screen ViewModels, Room for persistence, Hilt for DI, Coroutines/Flow for async state, WorkManager for scheduled background checks, Glance for app widgets, Coil for images, the AMap (高德) SDK for map + location, and iText for PDF export. Sharing uses the Android system share sheet (no dedicated WeChat SDK).
+Jetpack Compose app with MVVM-style screen ViewModels, Room for persistence, Hilt for DI, Coroutines/Flow for async state, WorkManager for scheduled background checks, Glance for app widgets, Coil for images, the AMap (高德) SDK for map + location, and the Android framework `PdfDocument` for PDF export (no iText/AGPL dependency). Sharing uses the Android system share sheet (no dedicated WeChat SDK).
 
 ### App startup and dependency injection
 
 `App` (`@HiltAndroidApp`) implements `Configuration.Provider` to plug `HiltWorkerFactory` into WorkManager. In `onCreate` it:
 
-1. Calls AMap privacy-compliance APIs (`MapsInitializer.updatePrivacyShow/Agree` and `AMapLocationClient.updatePrivacyShow/Agree`) **before** any map/location use — without these the AMap SDK refuses to initialize.
-2. Initializes `AttachmentStore` (sets the app context for resolving attachment paths).
-3. Initializes `ThemeManager` (loads saved theme).
-4. Schedules the daily "on this day" worker via `WorkScheduler`.
+1. Initializes `AttachmentStore` (sets the app context for resolving attachment paths).
+2. Initializes `ThemeManager` (loads saved theme).
+3. On an IO coroutine, applies any pending backup restore before Room opens, then sets `restoreCompleted` (SplashScreen waits on it), schedules enabled workers via `WorkScheduler`, and refreshes widget snapshots.
+
+AMap SDK privacy consent is no longer granted automatically in `App.onCreate`: first launch shows `PrivacyConsentScreen`, and `PrivacyConsentManager` gates SDK initialization (accepting enables AMap; local-only mode leaves it disabled and the map page can ask again).
 
 `MainActivity` calls `installSplashScreen()` (before `super.onCreate` and `enableEdgeToEdge`) so the `Theme.RecallingMemories.Splash` is swapped to `postSplashScreenTheme` and dismissed — skipping this leaves the splash icon overlaying the first frame. It sets edge-to-edge, adapts display cutout (shortEdges for Realme/OPPO notch), dynamically recolors the status/nav bar from the theme, and hosts `RecappTheme { AppNavGraph }`.
 
@@ -84,7 +85,7 @@ Room entities (`data/model/`):
 - `MemoryPersonCrossRef` (`memory_person_cross_ref`): many-to-many memory↔person, both FKs CASCADE, indexed (added in `MIGRATION_1_2`).
 - `MemoryWithRelations`: `@Embedded` memory + `@Relation` people (via Junction) + attachments.
 
-`Converters` converts `Date`↔`Long`. Database version is **2**; bump and add a migration when changing schemas (the migration must match, since `fallbackToDestructiveMigration` is not enabled).
+`Converters` converts `Date`↔`Long`. Database version is **2** with `exportSchema = true` (schemas go to `app/schemas`); bump and add a migration when changing schemas (the migration must match, since `fallbackToDestructiveMigration` is not enabled).
 
 DAOs (`data/db/`) expose `Flow` queries and suspend mutations. `PersonDao.getAllWithMemoryCount` returns `PersonWithMemoryCount` (LEFT JOIN + COUNT). `MemoryDao.search` is a SQL `LIKE` over text/locationName/moodTag (the richer in-memory search lives in `SearchMemoriesUseCase`/`MemorySearch`).
 
@@ -101,9 +102,9 @@ Domain models (`domain/model/`): `Memory`, `Person`, `Attachment` (with `Kind` e
 Use cases (`domain/usecase/`):
 
 - `SaveMemoryUseCase` — the canonical write path: writes memory + attachments + person refs in **one Room transaction** (`database.withTransaction`), returning `Result<Unit>`.
-- `SearchMemoriesUseCase` / `service/MemorySearch` — in-memory multi-token filter + relevance scoring over text/location/tags/people/mood. (Two near-identical implementations exist; prefer the use case in new code.)
+- `SearchMemoriesUseCase` — the single in-memory multi-token filter + relevance scoring implementation; legacy `service/MemorySearch` delegates to it.
 - `TimelineGroupingUseCase` — buckets memories into 今天/昨天/本周/本月/M 月/yyyy 年 M 月 groups.
-- `OnThisDayUseCase` / `service/OnThisDayMatcher` — matches memories whose month-day equals today (with Feb-29→Feb-28 fallback in non-leap years), excluding today itself.
+- `OnThisDayUseCase` — the single month-day matcher (with Feb-29→Feb-28 fallback in non-leap years), excluding today itself; legacy `service/OnThisDayMatcher` delegates to it.
 
 Typical read path: `Room DAO Flow` → `Repository` → `ViewModel` → `MemoryMapper`/use case → Compose state.
 Typical write path: Compose event → screen `ViewModel` → `SaveMemoryUseCase` (or directly through a repository) → Room DAO; attachments go through `AttachmentStore`.
@@ -122,6 +123,8 @@ Feature UI is grouped under `ui/<feature>/`, each with a screen composable and (
 
 The four tab screens share a custom `RecordHeader` component (shows the app name "拾忆" + search/more actions) instead of a per-page `TopAppBar`; sub-screens use standard `Scaffold` + `TopAppBar` with their own title and a back button.
 
+UI interaction/click rules for this project live in `docs/前端交互与点击规范.md` (48dp touch targets, click budgets, no dead `onClick = {}`, feedback/loading/empty states, theme-consistent layout). Tab screens use `Modifier.recappBackground()` from `ui/component/RecappBackground.kt` for the shared subtle brand-tinted background; `RecordHeader`, `BottomNavBar`, `EmptyStateView`, `MonthSelector`, `MoodSlider` and `DateTimeCard` are the shared interaction primitives to reuse when adding pages.
+
 ### Services
 
 `service/` contains Android-facing capabilities and app services:
@@ -130,11 +133,11 @@ The four tab screens share a custom `RecordHeader` component (shows the app name
 - `AttachmentStore` — file storage for media under `Attachments/`.
 - `DraftService` — persists the full Record-page draft (text/attachments/tags/personIds/mood/moodScore/anchor) to `record_draft` prefs as Gson JSON; restores on reopen, dropping attachments whose files no longer exist.
 - `CloudSyncService` — preference/state plumbing only (no real WebDAV sync).
-- `NotificationService` — creates the `on_this_day` channel and posts "那年今日" notifications; has a `NotificationReceiver` for the view-memory deep link.
+- `NotificationService` — creates separate channels `on_this_day`, `daily_reminder`, `weekly_digest` and posts notifications with explicit intents; has a `NotificationReceiver` for the view-memory deep link.
 - `OnboardingService`, `EasterEggService` — boolean prefs in `recalling_memories_prefs`.
-- `ShareCardRenderer` — Canvas-drawn share cards (1080×1440), 3 templates (MINIMAL/POLAROID/KRAFT).
+- `ShareCardRenderer` — Canvas-drawn share cards (1080×1440), 3 implemented templates (MINIMAL/POLAROID/KRAFT).
 - `ShareSheetHelper` — writes the rendered card to cache + FileProvider share sheet; also `saveToGallery` via MediaStore (`Pictures/拾忆分享`).
-- `MarkdownExporter`, `PdfExporter` (iText) — export memories to files under `filesDir/exports/`.
+- `MarkdownExporter`, `PdfExporter` (Android `PdfDocument`) — export memories to files under `filesDir/exports/`.
 - `SpeechService`, `ContactsService`, `MediaCompressor`, `MemorySearch`, `OnThisDayMatcher`, `WidgetSnapshotPublisher`.
 
 ### Workers, widgets, and integrations
@@ -149,7 +152,7 @@ The four tab screens share a custom `RecordHeader` component (shows the app name
 - `QuickRecordWidget` and `OnThisDayWidget` (`GlanceAppWidget`) with their `GlanceAppWidgetReceiver`s (declared in the manifest with `widget_quick_record` / `widget_on_this_day` provider metadata). Both launch `MainActivity` on click. `OnThisDayWidget` reads a cached snapshot from `WidgetSnapshotStore` (`widget_snapshot` prefs, Gson, top 5). `WidgetSnapshotPublisher` refreshes widgets after data changes.
 
 
-The manifest declares runtime permissions for location (fine+coarse), camera/media, microphone, contacts, notifications, exact alarms, and internet; `FileProvider` with `file_paths.xml` (attachments, cache, external-files); and deep-link intent filters for `recallingmemories://record`, `recallingmemories://on-this-day`, and `recallingmemories://memory`.
+The manifest declares minimal runtime permissions (fine/coarse location, legacy write-external-storage only ≤ API 28, microphone, notifications, internet), sets `allowBackup="false"`, injects the AMap API key from `local.properties`/`AMAP_API_KEY` (not committed), and declares `FileProvider` plus deep-link intent filters for `recallingmemories://record`, `recallingmemories://on-this-day`, and `recallingmemories://memory`.
 
 ## Notable implementation details
 
@@ -160,5 +163,6 @@ The manifest declares runtime permissions for location (fine+coarse), camera/med
 - **Tags** are stored on `MemoryEntity` as a comma-separated string and mapped to/from domain lists in `MemoryMapper` (commas in a tag become full-width `，`).
 - **Write path**: `SaveMemoryUseCase` is the transactional entry point; `RecordViewModel.save` uses it. Some other screens write directly through repositories — check the surrounding feature before choosing a pattern.
 - **Cloud sync** is preference/state plumbing (`CloudSyncService`) rather than a real WebDAV sync implementation.
-- **Versioning**: bump `versionCode` and `versionName` patch for every testable change (currently 0.1.10 / code 11). About/Profile screens still hardcode "0.1.0" in places — prefer reading `PackageInfo` when touching version display.
-- **Search**: there are two near-duplicate search implementations (`SearchMemoriesUseCase` and `service/MemorySearch`); `OnThisDayUseCase` and `OnThisDayMatcher` are likewise duplicated. Consolidate when refactoring.
+- **Versioning**: bump `versionCode` and `versionName` patch for every testable change (currently 0.1.23 / code 24). About/Profile screens read `BuildConfig.VERSION_NAME` where possible.
+- **Backup/restore**: exports take a consistent snapshot (`PRAGMA wal_checkpoint(TRUNCATE)` + checked write transaction), validate zip bounds/path traversal/SQLite integrity/SHA-256, and restore on next launch before Room opens with rollback on failure.
+- **Search / OnThisDay**: consolidated on `SearchMemoriesUseCase` and `OnThisDayUseCase`; legacy service wrappers delegate to them.

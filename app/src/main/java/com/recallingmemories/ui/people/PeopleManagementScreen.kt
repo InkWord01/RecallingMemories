@@ -40,16 +40,23 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import coil.compose.AsyncImage
 import com.recallingmemories.data.db.PersonWithMemoryCount
 import com.recallingmemories.data.model.PersonEntity
+import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.ui.component.AvatarView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -232,18 +239,20 @@ private fun PersonInputDialog(
     onConfirm: (name: String, avatarPath: String?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var name by remember { mutableStateOf(initialName) }
-    // null=未选新图（保留 initialAvatarPath）；选中后存为新文件路径。
-    var avatarPath by remember { mutableStateOf<String?>(initialAvatarPath) }
+    var name by remember(initialName) { mutableStateOf(initialName) }
+    // 未选新图时保留原头像；选中 Uri 后只在点击确认时复制落盘，取消不会产生孤立文件。
+    var avatarPath by remember(initialAvatarPath) { mutableStateOf(initialAvatarPath) }
+    var selectedUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var savingAvatar by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
-            // 把选中图片复制到 Attachments 目录，取文件名作为头像路径。
-            val saved = com.recallingmemories.service.AttachmentStore.saveFromUri(context, uri)
-            saved?.let { avatarPath = it.path }
+            // 先只记录 Uri 做预览，不立即落盘。
+            selectedUri = uri
         }
     }
 
@@ -257,10 +266,24 @@ private fun PersonInputDialog(
                     modifier = Modifier
                         .size(72.dp)
                         .clip(androidx.compose.foundation.shape.CircleShape)
-                        .clickable { photoPicker.launch("image/*") },
+                        .clickable(enabled = !savingAvatar) { photoPicker.launch("image/*") },
                     contentAlignment = Alignment.Center
                 ) {
-                    AvatarView(name = name.ifBlank { "?" }, imagePath = avatarPath, modifier = Modifier.size(72.dp))
+                    val pickedUri = selectedUri
+                    if (pickedUri != null) {
+                        AsyncImage(
+                            model = pickedUri,
+                            contentDescription = "头像预览",
+                            modifier = Modifier.size(72.dp),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        AvatarView(
+                            name = name.ifBlank { "?" },
+                            imagePath = avatarPath?.takeIf { it.isNotBlank() },
+                            modifier = Modifier.size(72.dp)
+                        )
+                    }
                 }
                 Text(
                     text = "点击头像更换",
@@ -268,6 +291,17 @@ private fun PersonInputDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp)
                 )
+                if (!avatarPath.isNullOrBlank() || selectedUri != null) {
+                    TextButton(
+                        onClick = {
+                            selectedUri = null
+                            avatarPath = ""
+                        },
+                        enabled = !savingAvatar
+                    ) {
+                        Text("清除头像")
+                    }
+                }
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedTextField(
                     value = name,
@@ -280,10 +314,28 @@ private fun PersonInputDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(name, avatarPath) },
-                enabled = name.isNotBlank()
+                onClick = {
+                    val uriToSave = selectedUri
+                    if (uriToSave == null) {
+                        onConfirm(name.trim(), avatarPath)
+                    } else if (!savingAvatar) {
+                        savingAvatar = true
+                        scope.launch {
+                            val saved = withContext(Dispatchers.IO) {
+                                runCatching { AttachmentStore.saveFromUri(context, uriToSave) }.getOrNull()
+                            }
+                            savingAvatar = false
+                            if (saved != null) {
+                                onConfirm(name.trim(), saved.path)
+                            } else {
+                                Toast.makeText(context, "头像处理失败，请重试", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                },
+                enabled = name.isNotBlank() && !savingAvatar
             ) {
-                Text("确认")
+                Text(if (savingAvatar) "处理中…" else "确认")
             }
         },
         dismissButton = {

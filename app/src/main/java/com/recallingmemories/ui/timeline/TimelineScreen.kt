@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -32,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,20 +44,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import coil.compose.AsyncImage
+import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.Memory
+import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.ui.component.EmptyStateView
 import com.recallingmemories.ui.component.MonthSelector
 import com.recallingmemories.ui.component.RecordHeader
 import com.recallingmemories.ui.component.StatChip
+import com.recallingmemories.ui.component.recappBackground
 import com.recallingmemories.ui.theme.AppRadius
 import com.recallingmemories.ui.theme.AppSpacing
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -68,6 +78,8 @@ fun TimelineScreen(
     viewModel: TimelineViewModel = hiltViewModel()
 ) {
     val groupedMemories by viewModel.groupedMemories.collectAsState()
+    val stats by viewModel.stats.collectAsState()
+    val allMemories by viewModel.allMemories.collectAsState()
     val selectedYear by viewModel.selectedYear.collectAsState()
     val selectedMonth by viewModel.selectedMonth.collectAsState()
     val selectedMemory by viewModel.selectedMemory.collectAsState()
@@ -75,11 +87,28 @@ fun TimelineScreen(
     // 待删除确认的记忆 id（来自详情 sheet 的删除按钮）。
     var pendingDeleteMemoryId by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
+    val listState = rememberLazyListState()
+    val now = remember {
+        val c = Calendar.getInstance()
+        c.get(Calendar.YEAR) to (c.get(Calendar.MONTH) + 1)
+    }
+    val isCurrentMonth = selectedYear == now.first && selectedMonth == now.second
+    val latestMemory = allMemories.maxByOrNull { it.createdAt }
+    val latestMonth = remember(latestMemory?.id, latestMemory?.createdAt) {
+        latestMemory?.let { memory ->
+            val c = Calendar.getInstance().apply { time = memory.createdAt }
+            c.get(Calendar.YEAR) to (c.get(Calendar.MONTH) + 1)
+        }
+    }
+
+    LaunchedEffect(selectedYear, selectedMonth) {
+        if (groupedMemories.isNotEmpty()) listState.scrollToItem(0)
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .recappBackground()
     ) {
         RecordHeader(
             onSearchClick = onSearchClick,
@@ -132,17 +161,17 @@ fun TimelineScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 StatChip(
-                    number = "${groupedMemories.sumOf { it.items.size }}",
-                    label = "本月记录",
+                    number = "${stats.monthCount}",
+                    label = "当月记录",
                     modifier = Modifier.weight(1f)
                 )
                 StatChip(
-                    number = "${groupedMemories.size}",
+                    number = "${stats.activeDays}",
                     label = "记录天数",
                     modifier = Modifier.weight(1f)
                 )
                 StatChip(
-                    number = "${groupedMemories.flatMap { it.items }.flatMap { it.tags }.distinct().size}",
+                    number = "${stats.tagCount}",
                     label = "标签种类",
                     modifier = Modifier.weight(1f)
                 )
@@ -151,15 +180,14 @@ fun TimelineScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             // 月份选择器
-            val now = remember {
-                val c = java.util.Calendar.getInstance()
-                c.get(java.util.Calendar.YEAR) to (c.get(java.util.Calendar.MONTH) + 1)
-            }
             val canGoNext = selectedYear < now.first || (selectedYear == now.first && selectedMonth < now.second)
             MonthSelector(
                 year = selectedYear,
                 month = selectedMonth,
                 canGoNext = canGoNext,
+                onGoCurrent = if (isCurrentMonth) null else {
+                    { viewModel.setMonth(now.first, now.second) }
+                },
                 onPreviousMonth = {
                     if (selectedMonth == 1) {
                         viewModel.setMonth(selectedYear - 1, 12)
@@ -176,20 +204,28 @@ fun TimelineScreen(
                 }
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             if (groupedMemories.isEmpty()) {
+                val jumpTarget = latestMonth?.takeIf { (year, month) ->
+                    year != selectedYear || month != selectedMonth
+                }
                 EmptyStateView(
                     icon = Icons.Default.Edit,
-                    title = "本月还没有记忆",
+                    title = if (isCurrentMonth) "本月还没有记忆" else "${selectedMonth}月还没有记忆",
                     message = "把第一个想法、第一张照片、第一个地点留下来。",
                     primaryActionLabel = "记录第一条",
                     onPrimaryAction = onRecordClick,
+                    secondaryActionLabel = jumpTarget?.let { (year, month) -> "查看最近记录 · ${year}年${month}月" },
+                    onSecondaryAction = jumpTarget?.let { (year, month) ->
+                        { viewModel.setMonth(year, month) }
+                    },
                     modifier = Modifier.weight(1f)
                 )
             } else {
                 // 时间线
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
@@ -340,6 +376,25 @@ private fun TimelineRecordCard(
                 )
             }
 
+            val cover = memory.attachments.firstOrNull {
+                it.kind == Attachment.Kind.PHOTO || it.kind == Attachment.Kind.LIVE_PHOTO
+            }
+            if (cover != null) {
+                val coverFile = remember(cover.path) { AttachmentStore.resolveFile(cover.path) }
+                if (coverFile.exists()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    AsyncImage(
+                        model = coverFile,
+                        contentDescription = "记忆照片",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(156.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    )
+                }
+            }
+
             if (memory.text.isNotBlank()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
@@ -382,37 +437,50 @@ private fun TimelineRecordCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                memory.locationName?.let { location ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                val location = memory.locationName
+                val peopleText = if (memory.people.isNotEmpty()) {
+                    val names = memory.people.take(3).joinToString("、") { it.name }
+                    if (memory.people.size > 3) "$names 等${memory.people.size}人" else names
+                } else {
+                    null
+                }
+                if (location != null || peopleText != null) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Icon(
-                            imageVector = Icons.Default.LocationOn,
+                            imageVector = if (location != null) Icons.Default.LocationOn else Icons.Default.People,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(10.dp)
+                            modifier = Modifier.size(11.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = location,
+                            text = listOfNotNull(location, peopleText).joinToString(" · "),
                             fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
                 }
 
                 memory.moodTag?.let { mood ->
-                    Box(
+                    Text(
+                        text = mood,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = mood.first().toString(),
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
+                            .padding(start = 8.dp)
+                            .background(
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
+                                shape = RoundedCornerShape(100.dp)
+                            )
+                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                    )
                 }
             }
         }

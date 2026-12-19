@@ -16,6 +16,12 @@ object MemoryMapper {
     // 替换为全角逗号，读取时不再还原（全角逗号在展示上几乎无差异，但保证结构稳定）。
     private const val TAG_SEPARATOR = ","
 
+    private fun parseUuidSafe(raw: String): UUID =
+        runCatching { UUID.fromString(raw) }.getOrElse {
+            // 兼容异常/历史非标准 UUID 字符串，避免整条记录映射崩溃。
+            UUID.nameUUIDFromBytes(raw.toByteArray(Charsets.UTF_8))
+        }
+
     private fun encodeTags(tags: List<String>): String =
         tags.map { it.trim().replace(",", "，") }
             .filter { it.isNotBlank() }
@@ -26,7 +32,7 @@ object MemoryMapper {
 
     fun toDomain(entity: MemoryWithRelations): Memory {
         return Memory(
-            id = UUID.fromString(entity.memory.id),
+            id = parseUuidSafe(entity.memory.id),
             text = entity.memory.text,
             createdAt = Date(entity.memory.createdAt),
             locationName = entity.memory.locationName,
@@ -42,7 +48,7 @@ object MemoryMapper {
 
     fun toDomain(entity: MemoryEntity): Memory {
         return Memory(
-            id = UUID.fromString(entity.id),
+            id = parseUuidSafe(entity.id),
             text = entity.text,
             createdAt = Date(entity.createdAt),
             locationName = entity.locationName,
@@ -56,7 +62,7 @@ object MemoryMapper {
 
     fun toDomain(entity: PersonEntity): Person {
         return Person(
-            id = UUID.fromString(entity.id),
+            id = parseUuidSafe(entity.id),
             name = entity.name,
             contactIdentifier = entity.contactIdentifier,
             avatarPath = entity.avatarPath
@@ -65,7 +71,7 @@ object MemoryMapper {
 
     fun toDomain(entity: AttachmentEntity): Attachment {
         return Attachment(
-            id = UUID.fromString(entity.id),
+            id = parseUuidSafe(entity.id),
             kind = Attachment.Kind.fromRaw(entity.kindRaw),
             path = entity.path,
             thumbnailPath = entity.thumbnailPath,

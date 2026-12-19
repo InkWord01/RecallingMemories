@@ -12,6 +12,14 @@ android {
     namespace = "com.recallingmemories"
     compileSdk = 35
 
+    val localProperties = Properties().apply {
+        val file = rootProject.file("local.properties")
+        if (file.exists()) file.inputStream().use { load(it) }
+    }
+    val amapApiKey = localProperties.getProperty("AMAP_API_KEY")
+        ?: System.getenv("AMAP_API_KEY")
+        ?: ""
+
     val signingPropertiesFile = rootProject.file("app/signing.properties")
     val signingProperties = Properties().apply {
         if (signingPropertiesFile.exists()) {
@@ -23,9 +31,10 @@ android {
         applicationId = "com.recallingmemories"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "0.1.21"
+        versionCode = 24
+        versionName = "0.1.23"
 
+        manifestPlaceholders["AMAP_API_KEY"] = amapApiKey
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -107,9 +116,6 @@ dependencies {
     implementation(libs.lifecycle.runtime)
     implementation(libs.lifecycle.runtime.ktx)
 
-    // DataStore
-    implementation(libs.datastore.preferences)
-
     // Image loading
     implementation(libs.coil.compose)
 
@@ -131,11 +137,14 @@ dependencies {
     implementation(libs.work.hilt)
     ksp(libs.work.hilt.compiler)
 
-    // PDF Export
-    implementation(libs.itext.core)
-    // iText 亚洲字体包：STSong-Light/UniGB-UCS2-H，PDF 导出中文必需，否则默认 Helvetica 无 CJK 字形。
-    implementation("com.itextpdf:font-asian:7.2.5")
-
     // Gson
     implementation(libs.gson)
+
+    // Unit tests
+    testImplementation("junit:junit:4.13.2")
+}
+
+ksp {
+    // 导出 Room schema，便于版本升级时核对迁移。
+    arg("room.schemaLocation", "$projectDir/schemas")
 }

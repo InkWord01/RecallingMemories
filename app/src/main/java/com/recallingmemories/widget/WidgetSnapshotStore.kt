@@ -36,7 +36,8 @@ class WidgetSnapshotStore(private val context: Context) {
         return try {
             val gson = Gson()
             val type = object : TypeToken<List<Memory>>() {}.type
-            gson.fromJson(json, type)
+            val parsed: List<Memory>? = gson.fromJson(json, type)
+            parsed ?: emptyList()
         } catch (e: Exception) {
             emptyList()
         }

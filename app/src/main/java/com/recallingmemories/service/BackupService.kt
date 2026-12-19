@@ -1,11 +1,19 @@
 package com.recallingmemories.service
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import android.util.Log
+import androidx.room.withTransaction
+import com.recallingmemories.data.db.AppDatabase
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -16,135 +24,406 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 本地完整备份/恢复：把 Room 数据库文件 + Attachments 目录打包为 zip，反之恢复。
- *
- * 真正的远程云同步（WebDAV/对象存储）需服务端配置与加密/冲突处理，暂未实现；
- * 这里提供可离线、可验证的完整数据备份，作为数据安全的核心能力。
+ * 本地完整备份/恢复：把一致的数据库快照 + Attachments 目录打包为 zip，反之恢复。
  *
  * 恢复策略：Room 在 App 进程内常驻连接，无法热替换 .db 文件，故采用「待恢复」标记 +
- * 重启应用：恢复时把 zip 解压到 pending 目录并设标记，App.onCreate 在打开 DB 前检测标记、
- * 替换 DB 文件与附件、清标记，随后正常启动。
+ * 重启应用：恢复时在临时目录解压校验，校验通过后写入标记；App 启动时在后台线程替换
+ * DB 与附件，全部成功后才清除标记与待恢复目录，失败则保留现场以便重试。
  */
 @Singleton
 class BackupService @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val database: AppDatabase
 ) {
     companion object {
+        private const val TAG = "BackupService"
         private const val PREFS = "recalling_memories_prefs"
         private const val KEY_PENDING_RESTORE = "pending_restore_path"
         private const val DB_NAME = "recalling_memories.db"
         private const val BACKUP_DIR = "backups"
         private const val PENDING_DIR = "restore_pending"
+        private const val STAGING_DIR = "restore_staging"
+        private const val ATTACHMENTS_DIR = "Attachments"
+        private const val ATTACHMENTS_ROLLBACK_DIR = "Attachments_rollback"
+        private const val ATTACHMENTS_NEW_DIR = "Attachments_restore_new"
+
+        private const val MAX_ENTRIES = 20_000
+        private const val MAX_ENTRY_BYTES = 512L * 1024 * 1024
+        private const val MAX_TOTAL_BYTES = 2L * 1024 * 1024 * 1024
+        private const val SQLITE_HEADER = "SQLite format 3\u0000"
     }
 
-    /** 导出完整备份（DB + 附件）为 zip，返回文件路径；失败返回 null。 */
+    /** 导出完整备份（一致数据库快照 + 附件）为 zip，返回文件路径；失败返回 null。 */
     suspend fun exportBackup(): String? = withContext(Dispatchers.IO) {
+        var zipFile: File? = null
         try {
-            // 写到 cacheDir：file_paths.xml 已声明 cache-path，便于 FileProvider 分享。
             val dir = File(context.cacheDir, BACKUP_DIR).apply { mkdirs() }
             val fileName = "拾忆备份_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())}.zip"
-            val zipFile = File(dir, fileName)
-            ZipOutputStream(zipFile.outputStream().buffered()).use { zos ->
-                // 1) 数据库文件（.db / .db-wal / .db-shm）
-                val dbFile = context.getDatabasePath(DB_NAME)
-                listOf("$DB_NAME", "$DB_NAME-wal", "$DB_NAME-shm").forEach { name ->
-                    val f = File(dbFile.parentFile, name)
-                    if (f.exists()) addFileToZip(zos, f, "db/$name")
-                }
-                // 2) 附件目录
-                val attachmentsDir = AttachmentStore.getRootDir()
-                if (attachmentsDir.exists()) {
-                    attachmentsDir.listFiles()?.forEach { f ->
-                        if (f.isFile) addFileToZip(zos, f, "attachments/${f.name}")
+            val outFile = File(dir, fileName)
+            zipFile = outFile
+
+            val snapshotDir = File(context.cacheDir, "backup_snapshot").apply {
+                deleteRecursively()
+                mkdirs()
+            }
+            val snapshotDb = File(snapshotDir, DB_NAME)
+            try {
+                snapshotDatabase(snapshotDb)
+                val attachments = AttachmentStore.getRootDir().listFiles()
+                    ?.filter { it.isFile }
+                    ?.sortedBy { it.name }
+                    ?: emptyList()
+
+                ZipOutputStream(outFile.outputStream().buffered()).use { zos ->
+                    val manifest = JSONObject().apply {
+                        put("formatVersion", 2)
+                        put("createdAt", System.currentTimeMillis())
+                        put("appVersionName", appVersionName())
+                        put("appVersionCode", appVersionCode())
+                        put("dbFile", "db/$DB_NAME")
+                        put("dbSize", snapshotDb.length())
+                        put("dbSha256", sha256(snapshotDb))
+                        put("attachmentCount", attachments.size)
+                        put(
+                            "attachments",
+                            JSONArray().apply {
+                                attachments.forEach { file ->
+                                    put(
+                                        JSONObject().apply {
+                                            put("name", file.name)
+                                            put("size", file.length())
+                                        }
+                                    )
+                                }
+                            }
+                        )
+                    }
+                    addBytesToZip(zos, "manifest.json", manifest.toString(2).toByteArray(Charsets.UTF_8))
+                    addFileToZip(zos, snapshotDb, "db/$DB_NAME")
+                    attachments.forEach { file ->
+                        addFileToZip(zos, file, "attachments/${file.name}")
                     }
                 }
+            } finally {
+                snapshotDir.deleteRecursively()
             }
-            zipFile.absolutePath
+            outFile.absolutePath
         } catch (e: Exception) {
+            Log.e(TAG, "导出备份失败", e)
+            zipFile?.delete()
             null
         }
     }
 
     /**
-     * 从 zip Uri 恢复：解压到 pending 目录并设标记，随后由调用方重启应用，
-     * App.onCreate 检测标记后真正替换 DB/附件。
+     * 从 zip Uri 恢复：在 staging 目录解压、限制大小与路径、校验数据库和校验和，
+     * 全部通过后写入同步落盘的待恢复标记，由 App 启动阶段替换 DB/附件。
      */
     suspend fun restoreBackup(zipUri: Uri): Boolean = withContext(Dispatchers.IO) {
+        val stagingDir = File(context.filesDir, STAGING_DIR)
         try {
-            val pendingDir = File(context.filesDir, PENDING_DIR).apply { deleteRecursively(); mkdirs() }
-            context.contentResolver.openInputStream(zipUri).use { input ->
-                if (input == null) return@withContext false
-                ZipInputStream(input.buffered()).use { zis ->
+            stagingDir.deleteRecursively()
+            stagingDir.mkdirs()
+
+            val input = context.contentResolver.openInputStream(zipUri) ?: return@withContext false
+            input.use { rawInput ->
+                ZipInputStream(rawInput.buffered()).use { zis ->
                     var entry: ZipEntry? = zis.nextEntry
+                    var entryCount = 0
+                    var totalBytes = 0L
+                    val rootCanonical = stagingDir.canonicalPath
+                    val rootPrefix = rootCanonical + File.separator
+
                     while (entry != null) {
-                        val target = File(pendingDir, entry.name)
-                        // 防 zip 路径穿越：确保目标在 pendingDir 内。
-                        if (!target.canonicalPath.startsWith(pendingDir.canonicalPath)) {
-                            zis.closeEntry(); entry = zis.nextEntry; continue
+                        entryCount += 1
+                        if (entryCount > MAX_ENTRIES) {
+                            throw IOException("备份条目数量超过限制")
+                        }
+                        val entryName = entry.name
+                        val target = File(stagingDir, entryName)
+                        val targetCanonical = target.canonicalPath
+                        if (targetCanonical != rootCanonical && !targetCanonical.startsWith(rootPrefix)) {
+                            throw IOException("备份包含非法路径: $entryName")
                         }
                         if (entry.isDirectory) {
                             target.mkdirs()
                         } else {
                             target.parentFile?.mkdirs()
-                            target.outputStream().buffered().use { zis.copyTo(it) }
+                            var entryBytes = 0L
+                            target.outputStream().buffered().use { output ->
+                                val buffer = ByteArray(64 * 1024)
+                                while (true) {
+                                    val read = zis.read(buffer)
+                                    if (read < 0) break
+                                    entryBytes += read
+                                    totalBytes += read
+                                    if (entryBytes > MAX_ENTRY_BYTES || totalBytes > MAX_TOTAL_BYTES) {
+                                        throw IOException("备份文件超过大小限制")
+                                    }
+                                    output.write(buffer, 0, read)
+                                }
+                            }
                         }
                         zis.closeEntry()
                         entry = zis.nextEntry
                     }
                 }
             }
-            // 标记待恢复，App 下次启动时执行替换。
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().putString(KEY_PENDING_RESTORE, pendingDir.absolutePath).apply()
+
+            val stagedDb = File(stagingDir, "db/$DB_NAME")
+            if (!stagedDb.exists()) {
+                throw IOException("备份缺少数据库文件")
+            }
+            validateDatabaseFile(stagedDb)
+
+            val manifestFile = File(stagingDir, "manifest.json")
+            if (manifestFile.exists()) {
+                val manifest = JSONObject(manifestFile.readText(Charsets.UTF_8))
+                val expectedSha = manifest.optString("dbSha256", "")
+                if (expectedSha.isNotBlank() && !expectedSha.equals(sha256(stagedDb), ignoreCase = true)) {
+                    throw IOException("数据库校验和不匹配")
+                }
+            }
+            // 校验过程可能生成临时 -wal/-shm，不纳入待恢复目录。
+            File(stagingDir, "db/$DB_NAME-wal").delete()
+            File(stagingDir, "db/$DB_NAME-shm").delete()
+
+            val pendingDir = File(context.filesDir, PENDING_DIR)
+            if (pendingDir.exists()) pendingDir.deleteRecursively()
+            if (!stagingDir.renameTo(pendingDir)) {
+                stagingDir.copyRecursively(pendingDir, overwrite = true)
+                stagingDir.deleteRecursively()
+            }
+            val committed = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_PENDING_RESTORE, pendingDir.absolutePath)
+                .commit()
+            if (!committed) {
+                pendingDir.deleteRecursively()
+                return@withContext false
+            }
             true
         } catch (e: Exception) {
+            Log.e(TAG, "解析备份文件失败", e)
+            stagingDir.deleteRecursively()
             false
         }
     }
 
     /**
-     * App.onCreate 早期调用：若存在待恢复标记，替换 DB 文件与附件，清标记。
-     * 此时 Room 尚未打开，可安全替换 .db 文件。
-     * @return true 表示执行了恢复（建议重启后继续）。
+     * App.onCreate 早期在后台线程调用：若存在待恢复标记，替换 DB 文件与附件。
+     * 全部成功后才清除待恢复标记与 pending 目录；失败时回滚并保留标记以便重试。
+     * @return true 表示完成了恢复。
      */
     fun applyPendingRestoreIfAny(): Boolean {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val pendingPath = prefs.getString(KEY_PENDING_RESTORE, null) ?: return false
         val pendingDir = File(pendingPath)
+        if (!pendingDir.exists()) {
+            Log.w(TAG, "待恢复目录不存在，清理标记: $pendingPath")
+            prefs.edit().remove(KEY_PENDING_RESTORE).commit()
+            return false
+        }
+
+        val dbFile = context.getDatabasePath(DB_NAME)
+        val dbDir = dbFile.parentFile ?: return false
+        val stagedDb = File(pendingDir, "db/$DB_NAME")
+        val dbTemp = File(dbDir, "$DB_NAME.restore_new")
+        val dbRollback = File(dbDir, "$DB_NAME.rollback")
+        val walFile = File(dbDir, "$DB_NAME-wal")
+        val shmFile = File(dbDir, "$DB_NAME-shm")
+        val walRollback = File(dbDir, "$DB_NAME-wal.rollback")
+        val shmRollback = File(dbDir, "$DB_NAME-shm.rollback")
+        val attDir = File(context.filesDir, ATTACHMENTS_DIR)
+        val attPending = File(pendingDir, "attachments")
+        val newAttDir = File(context.filesDir, ATTACHMENTS_NEW_DIR)
+        val rollbackAttDir = File(context.filesDir, ATTACHMENTS_ROLLBACK_DIR)
+
+        var dbBackedUp = false
+        var dbInstalled = false
+        var attBackedUp = false
+        var attInstalled = false
         try {
-            // 替换 DB 文件
-            val dbFile = context.getDatabasePath(DB_NAME)
-            val dbPendingDir = File(pendingDir, "db")
-            if (dbPendingDir.exists()) {
-                dbFile.parentFile?.mkdirs()
-                listOf("$DB_NAME-wal", "$DB_NAME-shm", DB_NAME).forEach { name ->
-                    val src = File(dbPendingDir, name)
-                    val dst = File(dbFile.parentFile, name)
-                    if (src.exists()) {
-                        dst.delete()
-                        src.copyTo(dst, overwrite = true)
-                    } else {
-                        dst.delete()
+            if (!stagedDb.exists()) throw IOException("待恢复数据库不存在")
+            validateDatabaseFile(stagedDb)
+            File(pendingDir, "db/$DB_NAME-wal").delete()
+            File(pendingDir, "db/$DB_NAME-shm").delete()
+
+            dbDir.mkdirs()
+            dbTemp.delete()
+            stagedDb.copyTo(dbTemp, overwrite = true)
+
+            newAttDir.deleteRecursively()
+            newAttDir.mkdirs()
+            if (attPending.exists()) {
+                attPending.listFiles()?.forEach { file ->
+                    if (file.isFile) {
+                        file.copyTo(File(newAttDir, file.name), overwrite = true)
                     }
                 }
             }
-            // 替换附件目录
-            val attachmentsDir = AttachmentStore.getRootDir()
-            val attPendingDir = File(pendingDir, "attachments")
-            if (attPendingDir.exists()) {
-                attachmentsDir.deleteRecursively()
-                attachmentsDir.mkdirs()
-                attPendingDir.listFiles()?.forEach { f ->
-                    if (f.isFile) f.copyTo(File(attachmentsDir, f.name), overwrite = true)
+
+            // 清理遗留的回滚文件
+            dbRollback.delete()
+            walRollback.delete()
+            shmRollback.delete()
+            rollbackAttDir.deleteRecursively()
+
+            // 1) 交换数据库与 WAL/SHM
+            if (dbFile.exists()) {
+                if (!dbFile.renameTo(dbRollback)) throw IOException("无法备份旧数据库文件")
+                dbBackedUp = true
+            }
+            if (walFile.exists()) walFile.renameTo(walRollback)
+            if (shmFile.exists()) shmFile.renameTo(shmRollback)
+            if (!dbTemp.renameTo(dbFile)) throw IOException("无法写入恢复数据库")
+            dbInstalled = true
+
+            // 2) 交换附件目录
+            if (attDir.exists()) {
+                if (!attDir.renameTo(rollbackAttDir)) throw IOException("无法备份旧附件目录")
+                attBackedUp = true
+            }
+            if (!newAttDir.renameTo(attDir)) throw IOException("无法写入恢复附件目录")
+            attInstalled = true
+
+            // 3) 全部成功，清理回滚文件与待恢复标记
+            dbRollback.delete()
+            walRollback.delete()
+            shmRollback.delete()
+            rollbackAttDir.deleteRecursively()
+            val removed = prefs.edit().remove(KEY_PENDING_RESTORE).commit()
+            pendingDir.deleteRecursively()
+            if (!removed) {
+                Log.w(TAG, "恢复成功但清除待恢复标记失败，将在下次启动重试")
+            }
+            Log.i(TAG, "备份恢复完成")
+            return true
+        } catch (e: Exception) {
+            Log.e(TAG, "应用待恢复备份失败，保留标记以便重试", e)
+            // 回滚已经发生的目录交换
+            runCatching {
+                if (attInstalled && attDir.exists()) attDir.deleteRecursively()
+                if (attBackedUp && rollbackAttDir.exists()) rollbackAttDir.renameTo(attDir)
+            }
+            runCatching {
+                if (dbInstalled && dbFile.exists()) dbFile.delete()
+                if (dbBackedUp && dbRollback.exists()) dbRollback.renameTo(dbFile)
+                if (walRollback.exists()) {
+                    walFile.delete()
+                    walRollback.renameTo(walFile)
+                }
+                if (shmRollback.exists()) {
+                    shmFile.delete()
+                    shmRollback.renameTo(shmFile)
                 }
             }
-        } catch (e: Exception) {
-            // 失败也清标记，避免反复尝试
-        } finally {
-            prefs.edit().remove(KEY_PENDING_RESTORE).apply()
-            File(pendingPath).deleteRecursively()
+            runCatching {
+                dbTemp.delete()
+                newAttDir.deleteRecursively()
+                dbRollback.delete()
+                walRollback.delete()
+                shmRollback.delete()
+                rollbackAttDir.deleteRecursively()
+            }
+            return false
         }
-        return true
+    }
+
+    private suspend fun snapshotDatabase(destFile: File) {
+        // 先做 WAL checkpoint，使主数据库包含已提交数据；随后在写事务中复制主库文件，
+        // 事务持有写锁期间不会产生新的写入，避免直接热拷贝 db/wal/shm 导致页版本不一致。
+        repeat(3) { attempt ->
+            var busy = 1
+            database.openHelper.writableDatabase
+                .query("PRAGMA wal_checkpoint(TRUNCATE)")
+                .use { cursor ->
+                    if (cursor.moveToFirst() && cursor.columnCount >= 1) {
+                        busy = cursor.getInt(0)
+                    }
+                }
+            if (busy == 0) return@repeat
+            if (attempt < 2) Thread.sleep(50)
+        }
+        database.withTransaction {
+            val dbFile = context.getDatabasePath(DB_NAME)
+            if (!dbFile.exists() || dbFile.length() == 0L) {
+                throw IOException("数据库文件不存在或为空")
+            }
+            dbFile.inputStream().buffered().use { input ->
+                destFile.outputStream().buffered().use { output ->
+                    input.copyTo(output)
+                }
+            }
+        }
+    }
+
+    private fun validateDatabaseFile(file: File) {
+        if (!file.exists() || file.length() < 100) {
+            throw IOException("数据库文件不存在或过小")
+        }
+        val header = ByteArray(16)
+        file.inputStream().use { input ->
+            if (input.read(header) != 16) throw IOException("无法读取数据库文件头")
+        }
+        if (String(header, Charsets.US_ASCII) != SQLITE_HEADER) {
+            throw IOException("数据库文件头无效")
+        }
+        val sqlite = SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
+        try {
+            val version = sqlite.version
+            if (version < 1 || version > AppDatabase.DB_VERSION) {
+                throw IOException("数据库版本不兼容: $version")
+            }
+            sqlite.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                if (!cursor.moveToFirst() || cursor.getString(0) != "ok") {
+                    throw IOException("数据库完整性检查失败")
+                }
+            }
+            sqlite.rawQuery(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='memories' LIMIT 1",
+                null
+            ).use { cursor ->
+                if (!cursor.moveToFirst()) {
+                    throw IOException("数据库缺少 memories 表")
+                }
+            }
+        } finally {
+            runCatching { sqlite.close() }
+        }
+    }
+
+    private fun appVersionName(): String = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
+    }.getOrDefault("")
+
+    private fun appVersionCode(): Long = runCatching {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode.toLong()
+        }
+    }.getOrDefault(0L)
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { byte -> "%02x".format(byte) }
+    }
+
+    private fun addBytesToZip(zos: ZipOutputStream, entryName: String, bytes: ByteArray) {
+        zos.putNextEntry(ZipEntry(entryName))
+        zos.write(bytes)
+        zos.closeEntry()
     }
 
     private fun addFileToZip(zos: ZipOutputStream, file: File, entryName: String) {

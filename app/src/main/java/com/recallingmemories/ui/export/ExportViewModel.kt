@@ -2,7 +2,6 @@ package com.recallingmemories.ui.export
 
 import android.content.Context
 import android.content.Intent
-import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -13,15 +12,20 @@ import com.recallingmemories.service.MarkdownExporter
 import com.recallingmemories.service.PdfExporter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import javax.inject.Inject
 
 @HiltViewModel
@@ -38,7 +42,7 @@ class ExportViewModel @Inject constructor(
     private val _exportResult = MutableStateFlow<ExportResult?>(null)
     val exportResult: StateFlow<ExportResult?> = _exportResult.asStateFlow()
 
-    // 导出日期范围（闭区间，毫秒）。null 表示不限制该侧。默认全量导出。
+    // 导出日期范围：保存 DatePicker 返回的 UTC 日期毫秒，过滤时转换为本地日期的起止边界。
     private val _startDate = MutableStateFlow<Long?>(null)
     val startDate: StateFlow<Long?> = _startDate.asStateFlow()
     private val _endDate = MutableStateFlow<Long?>(null)
@@ -48,10 +52,10 @@ class ExportViewModel @Inject constructor(
     fun setEndDate(timestamp: Long?) { _endDate.value = timestamp }
     fun clearDateRange() { _startDate.value = null; _endDate.value = null }
 
-    /** 按当前日期范围加载并过滤记忆。 */
+    /** 按当前日期范围加载并过滤记忆（闭区间：本地起始日 00:00:00.000 到结束日 23:59:59.999）。 */
     private suspend fun loadFilteredMemories(): List<Memory> {
-        val start = _startDate.value
-        val end = _endDate.value
+        val start = _startDate.value?.let(::toLocalDayStartMillis)
+        val end = _endDate.value?.let(::toLocalDayEndMillis)
         return memoryRepository.getAllWithRelations().first()
             .map { MemoryMapper.toDomain(it) }
             .filter { mem ->
@@ -60,33 +64,65 @@ class ExportViewModel @Inject constructor(
             }
     }
 
+    /** Material3 DatePicker 返回的是所选日期在 UTC 时区的 00:00，这里映射为用户本地时区的当天起点。 */
+    private fun toLocalDayStartMillis(utcDateMillis: Long): Long {
+        val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            timeInMillis = utcDateMillis
+        }
+        return Calendar.getInstance().apply {
+            clear()
+            set(
+                utc.get(Calendar.YEAR),
+                utc.get(Calendar.MONTH),
+                utc.get(Calendar.DAY_OF_MONTH),
+                0, 0, 0
+            )
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+
+    private fun toLocalDayEndMillis(utcDateMillis: Long): Long {
+        val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            timeInMillis = utcDateMillis
+        }
+        return Calendar.getInstance().apply {
+            clear()
+            set(
+                utc.get(Calendar.YEAR),
+                utc.get(Calendar.MONTH),
+                utc.get(Calendar.DAY_OF_MONTH),
+                23, 59, 59
+            )
+            set(Calendar.MILLISECOND, 999)
+        }.timeInMillis
+    }
+
+    private fun exportDir(): File = File(context.filesDir, "exports").apply { mkdirs() }
+
+    private fun timestampName(): String =
+        SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())
+
     fun exportMarkdown() {
+        if (_isExporting.value) return
         viewModelScope.launch {
             _isExporting.value = true
             try {
-                // 用 first() 只取一次最新数据，避免对热 Flow collect 永久挂起、
-                // 每次 DB 变动都重复写文件。
-                val memories = loadFilteredMemories()
-                if (memories.isEmpty()) {
-                    _exportResult.value = ExportResult(success = false, message = "所选范围内没有可导出的记忆")
-                    return@launch
+                val result = withContext(Dispatchers.IO) {
+                    // 用 first() 只取一次最新数据，避免对热 Flow collect 永久挂起。
+                    val memories = loadFilteredMemories()
+                    if (memories.isEmpty()) {
+                        return@withContext ExportResult(false, "所选范围内没有可导出的记忆")
+                    }
+                    val markdown = markdownExporter.export(memories)
+                    val exportFile = File(exportDir(), "拾忆导出_${timestampName()}.md")
+                    exportFile.writeText(markdown)
+                    ExportResult(true, "导出成功", exportFile.absolutePath)
                 }
-                val markdown = markdownExporter.export(memories)
-
-                val fileName = "拾忆导出_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())}.md"
-                val exportFile = File(File(context.filesDir, "exports").apply { mkdirs() }, fileName)
-                exportFile.writeText(markdown)
-
-                _exportResult.value = ExportResult(
-                    success = true,
-                    message = "导出成功",
-                    filePath = exportFile.absolutePath
-                )
+                _exportResult.value = result
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _exportResult.value = ExportResult(
-                    success = false,
-                    message = "导出失败: ${e.message}"
-                )
+                _exportResult.value = ExportResult(false, "导出失败: ${e.message}")
             } finally {
                 _isExporting.value = false
             }
@@ -94,43 +130,44 @@ class ExportViewModel @Inject constructor(
     }
 
     fun shareExport() {
+        if (_isExporting.value) return
         viewModelScope.launch {
             _isExporting.value = true
             try {
-                val memories = loadFilteredMemories()
-                if (memories.isEmpty()) {
-                    _exportResult.value = ExportResult(success = false, message = "所选范围内没有可导出的记忆")
+                val exportFile = withContext(Dispatchers.IO) {
+                    val memories = loadFilteredMemories()
+                    if (memories.isEmpty()) return@withContext null
+                    val markdown = markdownExporter.export(memories)
+                    val file = File(exportDir(), "拾忆导出_${timestampName()}.md")
+                    file.writeText(markdown)
+                    file
+                }
+                if (exportFile == null) {
+                    _exportResult.value = ExportResult(false, "所选范围内没有可导出的记忆")
                     return@launch
                 }
-                val markdown = markdownExporter.export(memories)
-
-                val fileName = "拾忆导出_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())}.md"
-                val exportFile = File(File(context.filesDir, "exports").apply { mkdirs() }, fileName)
-                exportFile.writeText(markdown)
-
-                val uri = FileProvider.getUriForFile(
-                    context,
-                    "${context.packageName}.fileprovider",
-                    exportFile
-                )
-
+                val uri = withContext(Dispatchers.IO) {
+                    FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        exportFile
+                    )
+                }
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/markdown"
                     putExtra(Intent.EXTRA_STREAM, uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 context.startActivity(Intent.createChooser(shareIntent, "分享到"))
-
                 _exportResult.value = ExportResult(
                     success = true,
-                    message = "分享成功",
+                    message = "已打开分享面板",
                     filePath = exportFile.absolutePath
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _exportResult.value = ExportResult(
-                    success = false,
-                    message = "分享失败: ${e.message}"
-                )
+                _exportResult.value = ExportResult(false, "分享失败: ${e.message}")
             } finally {
                 _isExporting.value = false
             }
@@ -138,26 +175,27 @@ class ExportViewModel @Inject constructor(
     }
 
     fun exportPdf() {
+        if (_isExporting.value) return
         viewModelScope.launch {
             _isExporting.value = true
             try {
-                val memories = loadFilteredMemories()
-                if (memories.isEmpty()) {
-                    _exportResult.value = ExportResult(success = false, message = "所选范围内没有可导出的记忆")
-                    return@launch
+                val result = withContext(Dispatchers.IO) {
+                    val memories = loadFilteredMemories()
+                    if (memories.isEmpty()) {
+                        return@withContext ExportResult(false, "所选范围内没有可导出的记忆")
+                    }
+                    val pdfPath = pdfExporter.export(memories)
+                    if (pdfPath != null) {
+                        ExportResult(true, "PDF 导出成功", pdfPath)
+                    } else {
+                        ExportResult(false, "PDF 导出失败")
+                    }
                 }
-                val pdfPath = pdfExporter.export(memories)
-
-                _exportResult.value = if (pdfPath != null) {
-                    ExportResult(success = true, message = "PDF 导出成功", filePath = pdfPath)
-                } else {
-                    ExportResult(success = false, message = "PDF 导出失败")
-                }
+                _exportResult.value = result
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _exportResult.value = ExportResult(
-                    success = false,
-                    message = "PDF 导出失败: ${e.message}"
-                )
+                _exportResult.value = ExportResult(false, "PDF 导出失败: ${e.message}")
             } finally {
                 _isExporting.value = false
             }

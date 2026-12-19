@@ -6,8 +6,11 @@ import com.recallingmemories.data.repository.MemoryRepository
 import com.recallingmemories.domain.mapper.MemoryMapper
 import com.recallingmemories.service.ShareCardRenderer
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @HiltViewModel
@@ -26,12 +29,23 @@ class ShareComposerViewModel @Inject constructor(
     ) {
         renderJob?.cancel()
         renderJob = viewModelScope.launch {
-            val entity = memoryRepository.getByIdWithRelations(memoryId)
-            entity?.let {
-                val memory = MemoryMapper.toDomain(it)
-                val image = shareCardRenderer.render(memory, template)
-                onResult(image)
+            val image = try {
+                val entity = memoryRepository.getByIdWithRelations(memoryId)
+                if (entity == null) {
+                    null
+                } else {
+                    val memory = MemoryMapper.toDomain(entity)
+                    // 1080x1440 位图绘制/压缩耗时较高，放到 Default 线程执行，避免阻塞主线程。
+                    withContext(Dispatchers.Default) {
+                        shareCardRenderer.render(memory, template)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
             }
+            onResult(image)
         }
     }
 }

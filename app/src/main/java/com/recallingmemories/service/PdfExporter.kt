@@ -1,133 +1,237 @@
 package com.recallingmemories.service
 
 import android.content.Context
-import com.itextpdf.kernel.colors.ColorConstants
-import com.itextpdf.kernel.colors.DeviceRgb
-import com.itextpdf.kernel.font.PdfFontFactory
-import com.itextpdf.kernel.geom.PageSize
-import com.itextpdf.kernel.pdf.PdfDocument
-import com.itextpdf.kernel.pdf.PdfWriter
-import com.itextpdf.layout.Document
-import com.itextpdf.layout.element.Cell
-import com.itextpdf.layout.element.Paragraph
-import com.itextpdf.layout.element.Table
-import com.itextpdf.layout.properties.TextAlignment
-import com.itextpdf.layout.properties.UnitValue
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import android.util.Log
 import com.recallingmemories.domain.model.Memory
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * 使用 Android 原生 PdfDocument 导出记忆为 PDF。
+ * 之前使用 iText 7 社区版（AGPLv3），现改为系统 API：无第三方许可负担，
+ * 中文字形由系统字体回退渲染，资源由 PdfDocument 统一管理。
+ */
 @Singleton
 class PdfExporter @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     fun export(memories: List<Memory>): String? {
-        var document: Document? = null
+        if (memories.isEmpty()) return null
+        val fileName = "拾忆导出_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())}.pdf"
+        val dir = File(context.filesDir, "exports").apply { mkdirs() }
+        val pdfFile = File(dir, fileName)
+        val pdfDocument = PdfDocument()
+
+        val pageWidth = 595
+        val pageHeight = 842
+        val margin = 40f
+        val contentWidth = pageWidth - margin * 2
+        val bodyX = margin + 58f
+
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#6750A4")
+            textSize = 24f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val subtitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#888888")
+            textSize = 10f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
+            textAlign = Paint.Align.CENTER
+        }
+        val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#6750A4")
+            textSize = 14f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        }
+        val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#777777")
+            textSize = 10f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#222222")
+            textSize = 11f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
+        }
+        val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#8A6A3B")
+            textSize = 9f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
+        }
+        val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#E6E0D8")
+            strokeWidth = 0.7f
+        }
+        val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#999999")
+            textSize = 9f
+            textAlign = Paint.Align.CENTER
+        }
+
+        var pageNumber = 0
+        var page: PdfDocument.Page? = null
+        var canvas: Canvas? = null
+        var cursorY = margin
+
+        fun finishCurrentPage() {
+            val current = page ?: return
+            val currentCanvas = canvas
+            if (currentCanvas != null) {
+                currentCanvas.drawText(
+                    "第 $pageNumber 页",
+                    pageWidth / 2f,
+                    pageHeight - 20f,
+                    footerPaint
+                )
+            }
+            pdfDocument.finishPage(current)
+            page = null
+            canvas = null
+        }
+
+        fun startPage() {
+            finishCurrentPage()
+            pageNumber += 1
+            val info = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+            val newPage = pdfDocument.startPage(info)
+            page = newPage
+            canvas = newPage.canvas
+            canvas?.drawColor(Color.WHITE)
+            cursorY = margin
+        }
+
+        fun ensureSpace(needed: Float) {
+            if (page == null || cursorY + needed > pageHeight - margin - 12f) {
+                startPage()
+            }
+        }
+
+        fun drawWrapped(text: String, paint: Paint, x: Float, maxWidth: Float) {
+            val safe = sanitizeForPdf(text)
+            if (safe.isEmpty()) return
+            val paragraphs = safe.split('\n')
+            val lineHeight = paint.descent() - paint.ascent()
+            for ((index, paragraph) in paragraphs.withIndex()) {
+                if (paragraph.isEmpty()) {
+                    ensureSpace(lineHeight * 0.7f)
+                    cursorY += lineHeight * 0.7f
+                    continue
+                }
+                var remaining = paragraph.trimEnd()
+                while (remaining.isNotEmpty()) {
+                    val measured = paint.breakText(remaining, true, maxWidth, null)
+                    val take = measured.coerceAtLeast(1).coerceAtMost(remaining.length)
+                    // 避免把代理对拆到两行（emoji 已在 sanitizeForPdf 中移除，这里再兜底一次）。
+                    val safeTake = if (take < remaining.length && Character.isHighSurrogate(remaining[take - 1])) {
+                        (take - 1).coerceAtLeast(1)
+                    } else {
+                        take
+                    }
+                    ensureSpace(lineHeight * 1.15f)
+                    val line = remaining.substring(0, safeTake)
+                    canvas?.drawText(line, x, cursorY - paint.ascent(), paint)
+                    cursorY += lineHeight * 1.3f
+                    remaining = remaining.substring(safeTake).trimStart()
+                }
+                if (index < paragraphs.lastIndex) {
+                    cursorY += lineHeight * 0.25f
+                }
+            }
+        }
+
         return try {
-            val fileName = "拾忆导出_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.CHINA).format(Date())}.pdf"
-            val file = File(context.filesDir, "exports").apply { mkdirs() }
-            val pdfFile = File(file, fileName)
+            startPage()
+            canvas?.drawText("拾忆记忆导出", pageWidth / 2f, margin + 22f, titlePaint)
+            canvas?.drawText(
+                "导出时间：${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date())}",
+                pageWidth / 2f,
+                margin + 42f,
+                subtitlePaint
+            )
+            cursorY = margin + 72f
 
-            val writer = PdfWriter(pdfFile.absolutePath)
-            val pdfDocument = PdfDocument(writer)
-            document = Document(pdfDocument, PageSize.A4)
-
-            // iText 默认 Helvetica 无 CJK 字形，中文会显示为空白/方块。
-            // 用亚洲字体包的 STSong-Light + UniGB-UCS2-H 编码，并设为 Document 默认字体，
-            // 使所有未显式 setFont 的 Paragraph/Cell 都能正常渲染中文。
-            val cjkFont = PdfFontFactory.createFont("STSong-Light", "UniGB-UCS2-H")
-            document.setFont(cjkFont)
-
-            // 添加标题
-            val title = Paragraph("拾忆记忆导出")
-                .setFont(cjkFont)
-                .setFontSize(24f)
-                .setFontColor(DeviceRgb(103, 80, 164))
-                .setTextAlignment(TextAlignment.CENTER)
-                .setMarginBottom(20f)
-            document.add(title)
-
-            // 添加导出时间
-            val exportTime = Paragraph("导出时间：${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date())}")
-                .setFont(cjkFont)
-                .setFontSize(10f)
-                .setFontColor(ColorConstants.GRAY)
-                .setTextAlignment(TextAlignment.CENTER)
-                .setMarginBottom(30f)
-            document.add(exportTime)
-
-            // 按日期分组
             val grouped = memories.groupBy { memory ->
                 SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(memory.createdAt)
             }
-
             for ((date, dayMemories) in grouped) {
-                // 日期标题
-                val dateHeader = Paragraph(date)
-                    .setFont(cjkFont)
-                    .setFontSize(16f)
-                    .setFontColor(DeviceRgb(103, 80, 164))
-                    .setMarginBottom(10f)
-                document.add(dateHeader)
+                ensureSpace(40f)
+                canvas?.drawText(date, margin, cursorY - datePaint.ascent(), datePaint)
+                cursorY += (datePaint.descent() - datePaint.ascent()) * 1.35f
 
-                // 创建表格
-                val table = Table(UnitValue.createPercentArray(floatArrayOf(15f, 60f, 25f)))
-                    .useAllAvailableWidth()
-                    .setMarginBottom(20f)
-
-                // 表头
-                table.addHeaderCell(createHeaderCell("时间", cjkFont))
-                table.addHeaderCell(createHeaderCell("内容", cjkFont))
-                table.addHeaderCell(createHeaderCell("标签", cjkFont))
-
-                // 内容行
                 for (memory in dayMemories) {
                     val time = SimpleDateFormat("HH:mm", Locale.CHINA).format(memory.createdAt)
-                    table.addCell(createCell(time, cjkFont))
-                    table.addCell(createCell(memory.text.ifEmpty { "无文字内容" }, cjkFont))
+                    val body = memory.text.ifBlank { "无文字内容" }
+                    // 首行时间戳与正文基线对齐；正文换行后续行仍与正文列对齐。
+                    ensureSpace(24f)
+                    canvas?.drawText(time, margin, cursorY - bodyPaint.ascent(), timePaint)
+                    drawWrapped(body, bodyPaint, bodyX, contentWidth - 58f)
 
-                    val tags = buildString {
-                        memory.moodTag?.let { append(it) }
-                        memory.locationName?.let {
-                            if (isNotEmpty()) append(" · ")
-                            append("📍 $it")
-                        }
-                        if (memory.people.isNotEmpty()) {
-                            if (isNotEmpty()) append(" · ")
-                            append("👥 ${memory.people.joinToString("、") { it.name }}")
-                        }
+                    val meta = buildMetaLine(memory)
+                    if (meta.isNotEmpty()) {
+                        drawWrapped(meta, metaPaint, bodyX, contentWidth - 58f)
                     }
-                    table.addCell(createCell(tags, cjkFont))
+                    cursorY += 4f
+                    ensureSpace(14f)
+                    canvas?.drawLine(margin, cursorY, pageWidth - margin, cursorY, dividerPaint)
+                    cursorY += 12f
                 }
-
-                document.add(table)
+                cursorY += 4f
             }
-
-            document.close()
+            finishCurrentPage()
+            FileOutputStream(pdfFile).use { out -> pdfDocument.writeTo(out) }
             pdfFile.absolutePath
         } catch (e: Exception) {
-            e.printStackTrace()
-            // 任何 add() 抛异常都要关闭 document，避免 native 句柄泄漏与残留截断文件。
-            runCatching { document?.close() }
+            Log.e("PdfExporter", "导出 PDF 失败", e)
+            runCatching { pdfFile.delete() }
             null
+        } finally {
+            runCatching {
+                val pending = page
+                if (pending != null) {
+                    runCatching { pdfDocument.finishPage(pending) }
+                    page = null
+                    canvas = null
+                }
+            }
+            runCatching { pdfDocument.close() }
         }
     }
 
-    private fun createHeaderCell(text: String, font: com.itextpdf.kernel.font.PdfFont): Cell {
-        return Cell().add(Paragraph(text).setFont(font))
-            .setBackgroundColor(DeviceRgb(103, 80, 164))
-            .setFontColor(ColorConstants.WHITE)
-            .setPadding(8f)
+    private fun buildMetaLine(memory: Memory): String = buildString {
+        memory.moodTag?.let { append(stripUnsupportedGlyphs(it)) }
+        memory.locationName?.let {
+            if (isNotEmpty()) append(" · ")
+            append("地点：").append(stripUnsupportedGlyphs(it))
+        }
+        if (memory.people.isNotEmpty()) {
+            if (isNotEmpty()) append(" · ")
+            append("人物：").append(
+                stripUnsupportedGlyphs(memory.people.joinToString("、") { it.name })
+            )
+        }
+        if (memory.tags.isNotEmpty()) {
+            if (isNotEmpty()) append(" · ")
+            append("标签：").append(stripUnsupportedGlyphs(memory.tags.joinToString("、")))
+        }
     }
 
-    private fun createCell(text: String, font: com.itextpdf.kernel.font.PdfFont): Cell {
-        return Cell().add(Paragraph(text).setFont(font))
-            .setPadding(8f)
-            .setFontSize(10f)
-    }
+    private fun sanitizeForPdf(text: String): String =
+        stripUnsupportedGlyphs(text).replace("\r\n", "\n").replace('\r', '\n')
+
+    /** 去除 BMP 之外的 surrogate pair 与变体选择符，避免部分系统 PDF 字体缺字或出现方块。 */
+    private fun stripUnsupportedGlyphs(text: String): String =
+        text.replace(Regex("[\\uD800-\\uDFFF\\uFE0F\\u200D]"), "")
 }

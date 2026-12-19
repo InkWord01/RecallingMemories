@@ -1,5 +1,7 @@
 package com.recallingmemories.ui.timeline
 
+import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -48,16 +51,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
+import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.ui.component.AvatarView
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -73,23 +80,31 @@ fun MemoryDetailScreen(
 ) {
     val memory by viewModel.memory.collectAsState()
     val actionResult by viewModel.actionResult.collectAsState()
+    val context = LocalContext.current
 
     LaunchedEffect(memoryId) {
         viewModel.loadMemory(memoryId)
     }
 
-    // 删除完成后返回上一页。
+    // 编辑/删除完成后的反馈：保存轻提示，删除后返回上一页。
     LaunchedEffect(actionResult) {
-        if (actionResult is MemoryDetailViewModel.DetailAction.Deleted) {
-            viewModel.consumeActionResult()
-            onBackClick()
+        when (actionResult) {
+            is MemoryDetailViewModel.DetailAction.Deleted -> {
+                viewModel.consumeActionResult()
+                onBackClick()
+            }
+            is MemoryDetailViewModel.DetailAction.Updated -> {
+                viewModel.consumeActionResult()
+                Toast.makeText(context, "已保存修改", Toast.LENGTH_SHORT).show()
+            }
+            null -> Unit
         }
     }
 
     var isEditing by rememberSaveable { mutableStateOf(false) }
     var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
-    // 图片全屏查看：点击图片时缓存其字节并覆盖展示。
-    var fullscreenImage by remember { mutableStateOf<ByteArray?>(null) }
+    // 图片全屏查看：只保存文件引用，由 Coil 按需加载，避免把整张原图读进内存。
+    var fullscreenImage by remember { mutableStateOf<File?>(null) }
 
     // 编辑态字段
     var editText by remember { mutableStateOf("") }
@@ -98,8 +113,12 @@ fun MemoryDetailScreen(
     var editMood by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 title = {
                     memory?.let {
                         val sdf = SimpleDateFormat("M 月 d 日 · HH:mm", Locale.CHINA)
@@ -203,7 +222,7 @@ fun MemoryDetailScreen(
         )
     }
 
-    fullscreenImage?.let { data ->
+    fullscreenImage?.let { imageFile ->
         // 全屏图片查看：点击任意位置关闭。
         Dialog(onDismissRequest = { fullscreenImage = null }) {
             Box(
@@ -213,7 +232,7 @@ fun MemoryDetailScreen(
                 contentAlignment = Alignment.Center
             ) {
                 AsyncImage(
-                    model = data,
+                    model = imageFile,
                     contentDescription = null,
                     modifier = Modifier.fillMaxWidth(),
                     contentScale = ContentScale.Fit
@@ -328,19 +347,26 @@ private fun EditContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReadContent(mem: Memory, onImageClick: (ByteArray) -> Unit = {}) {
+private fun ReadContent(mem: Memory, onImageClick: (File) -> Unit = {}) {
     // Mood + date header
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        mem.moodTag?.let {
-            Text(text = it, style = MaterialTheme.typography.displayMedium)
-        }
+    mem.moodTag?.let {
+        Text(
+            text = it,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .background(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(100.dp)
+                )
+                .padding(horizontal = 14.dp, vertical = 6.dp)
+        )
     }
 
-    Spacer(modifier = Modifier.height(8.dp))
+    Spacer(modifier = Modifier.height(12.dp))
 
     val dateFormat = SimpleDateFormat("yyyy 年 M 月 d 日 EEEE", Locale.CHINA)
     Text(
@@ -379,7 +405,11 @@ private fun ReadContent(mem: Memory, onImageClick: (ByteArray) -> Unit = {}) {
     // Tags
     if (mem.tags.isNotEmpty()) {
         Spacer(modifier = Modifier.height(20.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        androidx.compose.foundation.layout.FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             mem.tags.forEach { tag ->
                 Surface(
                     shape = RoundedCornerShape(50),
@@ -401,19 +431,41 @@ private fun ReadContent(mem: Memory, onImageClick: (ByteArray) -> Unit = {}) {
     if (mem.attachments.isNotEmpty()) {
         Spacer(modifier = Modifier.height(20.dp))
         mem.attachments.forEach { attachment ->
-            val imageData = AttachmentStore.loadData(attachment.path)
-            imageData?.let { data ->
-                AsyncImage(
-                    model = data,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(4f / 3f)
-                        .clickable { onImageClick(data) },
-                    contentScale = ContentScale.Crop
-                )
+            when (attachment.kind) {
+                Attachment.Kind.PHOTO, Attachment.Kind.LIVE_PHOTO -> {
+                    val imageFile = remember(attachment.path) { AttachmentStore.resolveFile(attachment.path) }
+                    if (imageFile.exists()) {
+                        // 直接传 File 给 Coil：异步采样解码，避免在组合体里同步 readBytes + decode。
+                        AsyncImage(
+                            model = imageFile,
+                            contentDescription = "记忆照片",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(4f / 3f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onImageClick(imageFile) },
+                            contentScale = ContentScale.Crop
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+                }
+                Attachment.Kind.VIDEO -> {
+                    Text(
+                        text = "视频附件",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+                Attachment.Kind.AUDIO -> {
+                    Text(
+                        text = "语音附件",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
             }
-            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 
@@ -422,7 +474,11 @@ private fun ReadContent(mem: Memory, onImageClick: (ByteArray) -> Unit = {}) {
         Spacer(modifier = Modifier.height(20.dp))
         Text(text = "和谁在一起", style = MaterialTheme.typography.bodyLarge)
         Spacer(modifier = Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        androidx.compose.foundation.layout.FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             mem.people.forEach { person ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     AvatarView(name = person.name, imagePath = person.avatarPath, modifier = Modifier.size(48.dp))

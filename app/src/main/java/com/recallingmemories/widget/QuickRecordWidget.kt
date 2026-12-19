@@ -2,11 +2,13 @@ package com.recallingmemories.widget
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
-import androidx.glance.action.actionStartActivity
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.provideContent
@@ -26,18 +28,24 @@ class QuickRecordWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         provideContent {
             GlanceTheme {
-                QuickRecordContent()
+                QuickRecordContent(context)
             }
         }
     }
 
     @SuppressLint("ResourceType") // Glance padding(Int) 接收 dp 整数，非资源 id
     @Composable
-    private fun QuickRecordContent() {
+    private fun QuickRecordContent(context: Context) {
+        val openIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("recallingmemories://record"),
+            context,
+            MainActivity::class.java
+        )
         Box(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .clickable(actionStartActivity<MainActivity>())
+                .clickable(actionStartActivity(openIntent))
                 .padding(16),
             contentAlignment = Alignment.Center
         ) {

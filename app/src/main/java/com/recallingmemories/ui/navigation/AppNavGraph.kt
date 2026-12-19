@@ -22,8 +22,10 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.recallingmemories.service.OnboardingService
+import com.recallingmemories.service.PrivacyConsentManager
 import com.recallingmemories.ui.component.BottomNavBar
 import com.recallingmemories.ui.onboarding.OnboardingScreen
+import com.recallingmemories.ui.onboarding.PrivacyConsentScreen
 import com.recallingmemories.ui.profile.AboutScreen
 import com.recallingmemories.ui.profile.ProfileScreen
 import com.recallingmemories.ui.record.RecordScreen
@@ -46,17 +48,33 @@ import com.recallingmemories.ui.settings.ThemeSettingsScreen
 fun AppNavGraph(intent: Intent? = null) {
     val navController = rememberNavController()
     val context = LocalContext.current
-    var showOnboarding by remember { mutableStateOf(false) }
+    val onboardingService = remember(context) { OnboardingService(context) }
+    // 首帧同步读取，避免先渲染主界面再闪回引导页/隐私同意页。
+    var privacyDecided by remember { mutableStateOf(PrivacyConsentManager.hasDecided(context)) }
+    var showOnboarding by remember { mutableStateOf(onboardingService.needsToShow) }
+    // 地图页发起“记录并自动定位”时递增，记录页消费后归零，避免返回记录页重复触发。
+    var recordLocateSignal by remember { mutableStateOf(0) }
 
-    LaunchedEffect(Unit) {
-        val service = OnboardingService(context)
-        showOnboarding = service.needsToShow
+    if (!privacyDecided) {
+        PrivacyConsentScreen(
+            onAccept = {
+                val accepted = PrivacyConsentManager.accept(context)
+                if (accepted) {
+                    privacyDecided = true
+                }
+                accepted
+            },
+            onDeclineLocalOnly = {
+                PrivacyConsentManager.declineLocalOnly(context)
+                privacyDecided = true
+            }
+        )
+        return
     }
 
     if (showOnboarding) {
         OnboardingScreen(onFinish = {
-            val service = OnboardingService(context)
-            service.markCompleted()
+            onboardingService.markCompleted()
             showOnboarding = false
         })
         return
@@ -69,13 +87,13 @@ fun AppNavGraph(intent: Intent? = null) {
 
     val showBottomBar = currentRoute in tabs.map { it.route }
 
-    // 解析启动 Intent 的 deep link（recallingmemories://record | on-this-day | memory/{id}），
-    // 来源：通知点击、桌面 widget（待接入）等。原实现接收 intent 却从不解析，深链被吞。
-    var deepLinkHandled by remember { mutableStateOf(false) }
+    // 解析启动/新 Intent 的 deep link（recallingmemories://record | on-this-day | memory/{id}），
+    // 来源：通知点击、桌面 widget 等；每次新的 Intent 对象只处理一次。
+    var deepLinkHandled by remember { mutableStateOf<Intent?>(null) }
     LaunchedEffect(intent) {
-        if (deepLinkHandled) return@LaunchedEffect
-        val data = intent?.data ?: return@LaunchedEffect
-        deepLinkHandled = true
+        if (intent == null || intent === deepLinkHandled) return@LaunchedEffect
+        deepLinkHandled = intent
+        val data = intent.data ?: return@LaunchedEffect
         when (data.host) {
             "record" -> navController.navigate(Screen.Record.route) {
                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -124,6 +142,8 @@ fun AppNavGraph(intent: Intent? = null) {
         ) {
             composable(Screen.Record.route) {
                 RecordScreen(
+                    autoLocateSignal = recordLocateSignal,
+                    onAutoLocateHandled = { recordLocateSignal = 0 },
                     onNavigateToTimeline = {
                         navController.navigate(Screen.Timeline.route) {
                             popUpTo(Screen.Record.route) {
@@ -176,18 +196,26 @@ fun AppNavGraph(intent: Intent? = null) {
             }
 
             composable(Screen.Map.route) {
+                val openRecord: () -> Unit = {
+                    navController.navigate(Screen.Record.route) {
+                        popUpTo(navController.graph.findStartDestination().id) {
+                            saveState = true
+                        }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
                 MapScreen(
                     onMemoryClick = { memoryId ->
                         navController.navigate(Screen.MemoryDetail.createRoute(memoryId))
                     },
-                    onRecordClick = {
-                        navController.navigate(Screen.Record.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
+                    onRecordClick = openRecord,
+                    onRecordWithLocation = {
+                        recordLocateSignal += 1
+                        openRecord()
+                    },
+                    onSearchClick = {
+                        navController.navigate(Screen.Search.route)
                     }
                 )
             }
@@ -204,7 +232,8 @@ fun AppNavGraph(intent: Intent? = null) {
                     onHelpCenterClick = { navController.navigate(Screen.HelpCenter.route) },
                     onPrivacyPolicyClick = { navController.navigate(Screen.PrivacyPolicy.route) },
                     onTermsOfServiceClick = { navController.navigate(Screen.TermsOfService.route) },
-                    onThemeSettingsClick = { navController.navigate(Screen.ThemeSettings.route) }
+                    onThemeSettingsClick = { navController.navigate(Screen.ThemeSettings.route) },
+                    onSearchClick = { navController.navigate(Screen.Search.route) }
                 )
             }
 

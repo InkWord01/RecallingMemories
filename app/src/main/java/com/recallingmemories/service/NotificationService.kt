@@ -6,7 +6,9 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.core.app.NotificationCompat
+import com.recallingmemories.MainActivity
 import com.recallingmemories.R
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -18,6 +20,8 @@ class NotificationService @Inject constructor(
 ) {
     companion object {
         const val CHANNEL_ID = "on_this_day"
+        const val REMINDER_CHANNEL_ID = "daily_reminder"
+        const val WEEKLY_CHANNEL_ID = "weekly_digest"
         const val NOTIFICATION_ID = 1001
         const val REMINDER_NOTIFICATION_ID = 1002
         const val WEEKLY_DIGEST_NOTIFICATION_ID = 1003
@@ -26,20 +30,30 @@ class NotificationService @Inject constructor(
     }
 
     fun createNotificationChannel() {
+        createNotificationChannels()
+    }
+
+    /** 为三类本地通知分别创建渠道，便于用户在系统设置中按类型独立控制。 */
+    fun createNotificationChannels() {
+        ensureChannel(CHANNEL_ID, "那年今日", "提醒你查看历史记忆")
+        ensureChannel(REMINDER_CHANNEL_ID, "每日记录提醒", "每晚提醒你记录此刻")
+        ensureChannel(WEEKLY_CHANNEL_ID, "每周回顾", "每周提醒回顾本周记忆")
+    }
+
+    private fun ensureChannel(id: String, name: String, description: String) {
         val channel = NotificationChannel(
-            CHANNEL_ID,
-            "那年今日",
+            id,
+            name,
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "提醒你查看历史记忆"
+            this.description = description
         }
-
         val notificationManager = context.getSystemService(NotificationManager::class.java)
         notificationManager.createNotificationChannel(channel)
     }
 
     fun showOnThisDayNotification(memoryId: String, title: String, body: String) {
-        createNotificationChannel()
+        ensureChannel(CHANNEL_ID, "那年今日", "提醒你查看历史记忆")
 
         val intent = Intent(context, NotificationReceiver::class.java).apply {
             action = ACTION_VIEW_MEMORY
@@ -66,21 +80,23 @@ class NotificationService @Inject constructor(
 
     /**
      * 每日记录提醒：点击后打开记录页（deep link recallingmemories://record）。
-     * 用独立通知 id，避免与那年今日通知互相覆盖。
+     * 用独立通知 id 与渠道。
      */
     fun showReminderNotification(title: String, body: String) {
-        createNotificationChannel()
+        ensureChannel(REMINDER_CHANNEL_ID, "每日记录提醒", "每晚提醒你记录此刻")
 
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            data = android.net.Uri.parse("recallingmemories://record")
-            setPackage(context.packageName)
-        }
+        val intent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("recallingmemories://record"),
+            context,
+            MainActivity::class.java
+        )
         val pendingIntent = PendingIntent.getActivity(
             context, 1, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, REMINDER_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(title)
             .setContentText(body)
@@ -94,22 +110,24 @@ class NotificationService @Inject constructor(
     }
 
     /**
-     * 每周回顾提醒：点击后打开时光页（deep link recallingmemories://on-this-day）。
-     * 用独立通知 id。
+     * 每周回顾提醒：点击后打开那年今日页（deep link recallingmemories://on-this-day）。
+     * 用独立通知 id 与渠道。
      */
     fun showWeeklyDigestNotification(title: String, body: String) {
-        createNotificationChannel()
+        ensureChannel(WEEKLY_CHANNEL_ID, "每周回顾", "每周提醒回顾本周记忆")
 
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            data = android.net.Uri.parse("recallingmemories://on-this-day")
-            setPackage(context.packageName)
-        }
+        val intent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("recallingmemories://on-this-day"),
+            context,
+            MainActivity::class.java
+        )
         val pendingIntent = PendingIntent.getActivity(
             context, 2, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, WEEKLY_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(title)
             .setContentText(body)
@@ -127,12 +145,20 @@ class NotificationReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == NotificationService.ACTION_VIEW_MEMORY) {
             val memoryId = intent.getStringExtra(NotificationService.EXTRA_MEMORY_ID)
-            // 点击通知跳转到对应记忆详情。通过 deep link recallingmemories://memory/{id}
-            // 走 AppNavGraph 的路由（目前 AppNavGraph 尚未解析 intent，这里直接拉起 MainActivity
-            // 并带上 deep link data，待导航层接入后即可直达详情）。
-            val launchIntent = Intent(Intent.ACTION_VIEW).apply {
-                data = android.net.Uri.parse("recallingmemories://memory/${memoryId.orEmpty()}")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // 仅跳到本应用 MainActivity；memoryId 为空时打开首页，避免构造非法深链。
+            val launchIntent = if (memoryId.isNullOrBlank()) {
+                Intent(context, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                }
+            } else {
+                val data = Uri.Builder()
+                    .scheme("recallingmemories")
+                    .authority("memory")
+                    .appendPath(memoryId)
+                    .build()
+                Intent(Intent.ACTION_VIEW, data, context, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                }
             }
             runCatching { context.startActivity(launchIntent) }
         }

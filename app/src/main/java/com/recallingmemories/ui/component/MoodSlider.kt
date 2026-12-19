@@ -1,7 +1,10 @@
 package com.recallingmemories.ui.component
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,17 +23,15 @@ import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.recallingmemories.ui.theme.AppRadius
@@ -42,11 +43,12 @@ fun MoodSlider(
     onMoodChanged: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val normalizedScore = moodScore.coerceIn(0f, 100f)
     val moodLabel = when {
-        moodScore < 20 -> "低落"
-        moodScore < 40 -> "忧郁"
-        moodScore < 60 -> "平静"
-        moodScore < 80 -> "舒畅"
+        normalizedScore < 20 -> "低落"
+        normalizedScore < 40 -> "忧郁"
+        normalizedScore < 60 -> "平静"
+        normalizedScore < 80 -> "舒畅"
         else -> "愉悦"
     }
 
@@ -74,38 +76,54 @@ fun MoodSlider(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = "$moodLabel · ${moodScore.toInt()}",
+                    text = "$moodLabel · ${normalizedScore.roundToInt()}",
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
+            // 触控高度 44dp，支持点击任意位置直接定位，也支持按住拖动。
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
-                    .pointerInput(Unit) {
-                        detectHorizontalDragGestures { change, _ ->
-                            change.consume()
-                            val fraction = (change.position.x / size.width).coerceIn(0f, 1f)
-                            onMoodChanged(fraction * 100f)
-                        }
+                    .height(44.dp)
+                    .semantics {
+                        progressBarRangeInfo = ProgressBarRangeInfo(normalizedScore, 0f..100f)
                     }
+                    .pointerInput(Unit) {
+                        fun updateFromX(x: Float, width: Int) {
+                            if (width > 0) {
+                                onMoodChanged(((x / width).coerceIn(0f, 1f)) * 100f)
+                            }
+                        }
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val width = size.width
+                            updateFromX(down.position.x, width)
+                            down.consume()
+                            drag(down.id) { change ->
+                                updateFromX(change.position.x, width)
+                                change.consume()
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.CenterStart
             ) {
-                val thumbOffsetPx = with(LocalDensity.current) {
-                    (maxWidth * (moodScore / 100f)).toPx() - 9.dp.toPx()
-                }
-
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(fraction = moodScore / 100f)
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(3.dp))
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(fraction = normalizedScore / 100f)
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
                         .background(
                             brush = Brush.horizontalGradient(
                                 colors = listOf(
@@ -116,23 +134,27 @@ fun MoodSlider(
                             )
                         )
                 )
+
+                val thumbOffset = (maxWidth - 20.dp) * (normalizedScore / 100f)
                 Box(
                     modifier = Modifier
-                        .offset { IntOffset(thumbOffsetPx.roundToInt(), 0) }
-                        .size(18.dp)
+                        .offset(x = thumbOffset)
+                        .size(20.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.onBackground)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
+                    contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(12.dp)
+                            .size(8.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primary)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

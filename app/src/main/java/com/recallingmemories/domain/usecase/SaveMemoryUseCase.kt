@@ -7,6 +7,8 @@ import com.recallingmemories.data.repository.AttachmentRepository
 import com.recallingmemories.data.repository.MemoryRepository
 import com.recallingmemories.domain.mapper.MemoryMapper
 import com.recallingmemories.domain.model.Memory
+import com.recallingmemories.service.WidgetSnapshotPublisher
+import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 
 /**
@@ -18,7 +20,8 @@ import javax.inject.Inject
 class SaveMemoryUseCase @Inject constructor(
     private val database: AppDatabase,
     private val memoryRepository: MemoryRepository,
-    private val attachmentRepository: AttachmentRepository
+    private val attachmentRepository: AttachmentRepository,
+    private val widgetSnapshotPublisher: WidgetSnapshotPublisher
 ) {
     suspend operator fun invoke(
         memory: Memory,
@@ -44,8 +47,19 @@ class SaveMemoryUseCase @Inject constructor(
 
                 memoryRepository.setPeople(memoryEntity.id, personIds)
             }
+            // 数据写入成功后刷新桌面小组件快照；刷新失败不影响保存结果。
+            try {
+                widgetSnapshotPublisher.refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            // 协程取消必须继续向上传播，不能吞掉变成 Result.failure。
+            throw e
         } catch (e: Exception) {
+            // 附件文件由草稿继续持有以便用户重试保存；草稿清空/移除附件时会清理文件，避免误删。
             Result.failure(e)
         }
     }

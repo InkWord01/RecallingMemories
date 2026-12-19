@@ -1,8 +1,12 @@
 package com.recallingmemories.ui.settings
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -25,14 +30,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -45,6 +55,33 @@ fun NotificationSettingsScreen(
     val dailyReminderEnabled by viewModel.dailyReminderEnabled.collectAsState()
     val weeklyDigestEnabled by viewModel.weeklyDigestEnabled.collectAsState()
     val context = LocalContext.current
+    var pendingEnableAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var showPermissionDeniedDialog by remember { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            pendingEnableAction?.invoke()
+        } else {
+            showPermissionDeniedDialog = true
+        }
+        pendingEnableAction = null
+    }
+
+    fun enableWithNotificationPermission(action: () -> Unit) {
+        val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        if (!needsPermission) {
+            action()
+        } else {
+            pendingEnableAction = action
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -70,7 +107,10 @@ fun NotificationSettingsScreen(
                 title = "那年今日提醒",
                 subtitle = "每天提醒你查看历史记忆",
                 checked = onThisDayEnabled,
-                onCheckedChange = viewModel::setOnThisDay
+                onCheckedChange = { enabled ->
+                    if (enabled) enableWithNotificationPermission { viewModel.setOnThisDay(true) }
+                    else viewModel.setOnThisDay(false)
+                }
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -81,13 +121,19 @@ fun NotificationSettingsScreen(
                 title = "每日记录提醒",
                 subtitle = "每晚 21 点提醒你记录此刻",
                 checked = dailyReminderEnabled,
-                onCheckedChange = viewModel::setDailyReminder
+                onCheckedChange = { enabled ->
+                    if (enabled) enableWithNotificationPermission { viewModel.setDailyReminder(true) }
+                    else viewModel.setDailyReminder(false)
+                }
             )
             SettingToggleItem(
                 title = "每周回顾",
                 subtitle = "每周日提醒回顾本周记忆",
                 checked = weeklyDigestEnabled,
-                onCheckedChange = viewModel::setWeeklyDigest
+                onCheckedChange = { enabled ->
+                    if (enabled) enableWithNotificationPermission { viewModel.setWeeklyDigest(true) }
+                    else viewModel.setWeeklyDigest(false)
+                }
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -131,13 +177,37 @@ fun NotificationSettingsScreen(
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 Text(
-                    text = "也可在系统设置中按渠道单独控制「那年今日」通知。",
+                    text = "也可在系统设置中按渠道分别控制「那年今日」「每日记录提醒」「每周回顾」通知。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                 )
             }
         }
+    }
+
+    if (showPermissionDeniedDialog) {
+        AlertDialog(
+            onDismissRequest = { showPermissionDeniedDialog = false },
+            title = { Text("需要通知权限") },
+            text = { Text("未获得通知权限，系统会拦截本地提醒。请前往系统设置开启通知权限后重试。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showPermissionDeniedDialog = false
+                    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    }
+                    runCatching { context.startActivity(intent) }
+                }) {
+                    Text("去设置")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPermissionDeniedDialog = false }) {
+                    Text("取消")
+                }
+            }
+        )
     }
 }
 

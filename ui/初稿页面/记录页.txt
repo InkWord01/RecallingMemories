@@ -1,0 +1,1429 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-select=none">
+<title>拾忆 — 记录此刻</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;700;900&family=Noto+Sans+SC:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
+<style>
+  :root {
+    --bg-deep: #0a0908;
+    --bg: #12110f;
+    --bg-card: rgba(28, 26, 22, 0.75);
+    --bg-card-hover: rgba(38, 35, 30, 0.85);
+    --fg: #ede8df;
+    --fg-muted: #8a8279;
+    --fg-dim: #5c564e;
+    --accent: #d4a053;
+    --accent-glow: rgba(212, 160, 83, 0.25);
+    --accent-soft: rgba(212, 160, 83, 0.1);
+    --border: rgba(212, 160, 83, 0.1);
+    --border-active: rgba(212, 160, 83, 0.35);
+    --tag-bg: rgba(212, 160, 83, 0.08);
+    --tag-border: rgba(212, 160, 83, 0.15);
+    --danger: #c4614a;
+    --success: #6b9e6b;
+  }
+
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  body {
+    font-family: 'Noto Sans SC', sans-serif;
+    background: var(--bg-deep);
+    color: var(--fg);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+
+  /* 手机壳容器 */
+  .phone-frame {
+    width: 393px;
+    height: 852px;
+    background: var(--bg);
+    border-radius: 44px;
+    overflow: hidden;
+    position: relative;
+    box-shadow:
+      0 0 0 1px rgba(255,255,255,0.04),
+      0 25px 80px rgba(0,0,0,0.6),
+      0 4px 20px rgba(0,0,0,0.4),
+      inset 0 1px 0 rgba(255,255,255,0.03);
+  }
+
+  /* 状态栏 */
+  .status-bar {
+    height: 54px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 28px;
+    font-size: 14px;
+    font-weight: 600;
+    position: relative;
+    z-index: 10;
+  }
+
+  .status-bar .time { letter-spacing: 0.5px; }
+  .status-bar .icons { display: flex; gap: 6px; font-size: 13px; }
+
+  /* 灵动岛 */
+  .dynamic-island {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 126px;
+    height: 36px;
+    background: #000;
+    border-radius: 20px;
+    z-index: 20;
+  }
+
+  /* 背景氛围层 */
+  .atmosphere {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    pointer-events: none;
+    z-index: 0;
+    overflow: hidden;
+  }
+
+  .atmo-orb {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(80px);
+    animation: orbFloat 12s ease-in-out infinite;
+  }
+
+  .atmo-orb:nth-child(1) {
+    width: 260px; height: 260px;
+    background: radial-gradient(circle, rgba(212,160,83,0.12) 0%, transparent 70%);
+    top: -60px; right: -80px;
+    animation-delay: 0s;
+  }
+
+  .atmo-orb:nth-child(2) {
+    width: 200px; height: 200px;
+    background: radial-gradient(circle, rgba(180,120,60,0.08) 0%, transparent 70%);
+    bottom: 180px; left: -60px;
+    animation-delay: -4s;
+    animation-duration: 15s;
+  }
+
+  .atmo-orb:nth-child(3) {
+    width: 150px; height: 150px;
+    background: radial-gradient(circle, rgba(212,160,83,0.06) 0%, transparent 70%);
+    top: 40%; right: -30px;
+    animation-delay: -8s;
+    animation-duration: 18s;
+  }
+
+  @keyframes orbFloat {
+    0%, 100% { transform: translate(0, 0) scale(1); }
+    33% { transform: translate(15px, -20px) scale(1.05); }
+    66% { transform: translate(-10px, 15px) scale(0.95); }
+  }
+
+  /* 粒子画布 */
+  #particles {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  /* 主内容区 */
+  .main-content {
+    position: relative;
+    z-index: 5;
+    height: calc(852px - 54px - 82px);
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 0 20px 20px;
+    scrollbar-width: none;
+  }
+
+  .main-content::-webkit-scrollbar { display: none; }
+
+  /* 顶部区域 */
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 0 24px;
+  }
+
+  .header-title {
+    font-family: 'Noto Serif SC', serif;
+    font-size: 26px;
+    font-weight: 700;
+    background: linear-gradient(135deg, var(--fg) 30%, var(--accent) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    letter-spacing: 2px;
+  }
+
+  .header-actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  .header-btn {
+    width: 38px; height: 38px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    backdrop-filter: blur(20px);
+    color: var(--fg-muted);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    cursor: pointer;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .header-btn:hover {
+    border-color: var(--border-active);
+    color: var(--accent);
+    background: var(--bg-card-hover);
+    transform: translateY(-1px);
+  }
+
+  /* 日期时间卡片 */
+  .datetime-card {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 18px;
+    background: var(--bg-card);
+    backdrop-filter: blur(24px);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    margin-bottom: 20px;
+    cursor: pointer;
+    transition: all 0.3s ease;
+  }
+
+  .datetime-card:hover {
+    border-color: var(--border-active);
+    background: var(--bg-card-hover);
+  }
+
+  .datetime-icon {
+    width: 42px; height: 42px;
+    border-radius: 12px;
+    background: var(--accent-soft);
+    border: 1px solid var(--tag-border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--accent);
+    font-size: 16px;
+    flex-shrink: 0;
+  }
+
+  .datetime-info { flex: 1; }
+
+  .datetime-date {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--fg);
+    margin-bottom: 2px;
+  }
+
+  .datetime-time {
+    font-size: 12px;
+    color: var(--fg-muted);
+    letter-spacing: 0.5px;
+  }
+
+  .datetime-arrow {
+    color: var(--fg-dim);
+    font-size: 12px;
+    transition: transform 0.3s ease;
+  }
+
+  .datetime-card:hover .datetime-arrow { transform: translateX(2px); }
+
+  /* 此刻区域 */
+  .moment-section {
+    margin-bottom: 22px;
+  }
+
+  .section-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--fg-muted);
+    text-transform: uppercase;
+    letter-spacing: 3px;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .section-label::before {
+    content: '';
+    width: 3px;
+    height: 12px;
+    background: var(--accent);
+    border-radius: 2px;
+  }
+
+  /* 输入框 */
+  .input-wrapper {
+    position: relative;
+    border-radius: 18px;
+    overflow: hidden;
+  }
+
+  .input-glow {
+    position: absolute;
+    top: -1px; left: -1px; right: -1px; bottom: -1px;
+    border-radius: 18px;
+    background: linear-gradient(135deg, transparent 40%, var(--accent-glow) 100%);
+    opacity: 0;
+    transition: opacity 0.4s ease;
+    z-index: 0;
+  }
+
+  .input-wrapper:focus-within .input-glow { opacity: 1; }
+
+  .thought-input {
+    width: 100%;
+    min-height: 140px;
+    padding: 18px 20px;
+    background: var(--bg-card);
+    backdrop-filter: blur(24px);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    color: var(--fg);
+    font-family: 'Noto Sans SC', sans-serif;
+    font-size: 15px;
+    line-height: 1.8;
+    resize: none;
+    outline: none;
+    position: relative;
+    z-index: 1;
+    transition: border-color 0.3s ease;
+  }
+
+  .thought-input::placeholder {
+    color: var(--fg-dim);
+    font-style: italic;
+  }
+
+  .thought-input:focus {
+    border-color: var(--border-active);
+  }
+
+  .input-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 10px;
+    padding: 0 4px;
+  }
+
+  .char-count {
+    font-size: 12px;
+    color: var(--fg-dim);
+    font-variant-numeric: tabular-nums;
+    transition: color 0.3s ease;
+  }
+
+  .char-count.warn { color: var(--danger); }
+
+  .input-tools {
+    display: flex;
+    gap: 4px;
+  }
+
+  .tool-btn {
+    width: 32px; height: 32px;
+    border-radius: 8px;
+    border: none;
+    background: transparent;
+    color: var(--fg-dim);
+    font-size: 14px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.25s ease;
+  }
+
+  .tool-btn:hover {
+    background: var(--tag-bg);
+    color: var(--accent);
+  }
+
+  /* 标签区域 */
+  .tags-section {
+    margin-bottom: 22px;
+  }
+
+  .tags-container {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .tag {
+    padding: 8px 18px;
+    border-radius: 100px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    border: 1px solid var(--tag-border);
+    background: var(--tag-bg);
+    color: var(--fg-muted);
+    transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+    position: relative;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  .tag::before {
+    content: '';
+    position: absolute;
+    top: 50%; left: 50%;
+    width: 0; height: 0;
+    background: var(--accent-glow);
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    transition: width 0.5s ease, height 0.5s ease;
+  }
+
+  .tag:hover {
+    border-color: var(--border-active);
+    color: var(--fg);
+    transform: translateY(-1px);
+  }
+
+  .tag.active {
+    border-color: var(--accent);
+    background: linear-gradient(135deg, rgba(212,160,83,0.15) 0%, rgba(212,160,83,0.05) 100%);
+    color: var(--accent);
+    box-shadow: 0 2px 12px rgba(212,160,83,0.12);
+  }
+
+  .tag.active::before {
+    width: 120px;
+    height: 120px;
+  }
+
+  .tag-add {
+    padding: 8px 16px;
+    border-radius: 100px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    border: 1px dashed var(--fg-dim);
+    background: transparent;
+    color: var(--fg-dim);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.3s ease;
+  }
+
+  .tag-add:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .tag-add i { font-size: 11px; }
+
+  /* 附加选项 */
+  .options-section {
+    margin-bottom: 28px;
+  }
+
+  .options-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .option-card {
+    padding: 16px;
+    border-radius: 16px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    backdrop-filter: blur(20px);
+    cursor: pointer;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .option-card:hover {
+    border-color: var(--border-active);
+    background: var(--bg-card-hover);
+    transform: translateY(-2px);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.2);
+  }
+
+  .option-card.has-content {
+    border-color: rgba(212,160,83,0.25);
+  }
+
+  .option-icon {
+    width: 36px; height: 36px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    flex-shrink: 0;
+  }
+
+  .option-icon.photo { background: rgba(107,158,107,0.12); color: var(--success); }
+  .option-icon.location { background: rgba(100,149,200,0.12); color: #6495c8; }
+  .option-icon.voice { background: rgba(196,97,74,0.12); color: var(--danger); }
+  .option-icon.mood { background: var(--accent-soft); color: var(--accent); }
+
+  .option-text {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--fg-muted);
+    transition: color 0.3s ease;
+  }
+
+  .option-card:hover .option-text { color: var(--fg); }
+
+  .option-hint {
+    font-size: 11px;
+    color: var(--fg-dim);
+    margin-top: 1px;
+  }
+
+  /* 心情指示器 */
+  .mood-indicator {
+    margin-bottom: 28px;
+    padding: 18px 20px;
+    border-radius: 18px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    backdrop-filter: blur(20px);
+  }
+
+  .mood-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+  }
+
+  .mood-label {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--fg-muted);
+  }
+
+  .mood-value {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--accent);
+    transition: all 0.3s ease;
+  }
+
+  .mood-slider-track {
+    position: relative;
+    height: 6px;
+    background: rgba(255,255,255,0.04);
+    border-radius: 3px;
+    cursor: pointer;
+  }
+
+  .mood-slider-fill {
+    position: absolute;
+    top: 0; left: 0;
+    height: 100%;
+    border-radius: 3px;
+    background: linear-gradient(90deg, var(--danger) 0%, var(--accent) 50%, var(--success) 100%);
+    transition: width 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .mood-slider-thumb {
+    position: absolute;
+    top: 50%;
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    background: var(--fg);
+    border: 3px solid var(--accent);
+    transform: translate(-50%, -50%);
+    transition: left 0.4s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.3s ease;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+  }
+
+  .mood-slider-thumb:hover,
+  .mood-slider-thumb.dragging {
+    box-shadow: 0 2px 16px var(--accent-glow);
+  }
+
+  .mood-labels {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 10px;
+    font-size: 11px;
+    color: var(--fg-dim);
+  }
+
+  /* 保存按钮 */
+  .save-area {
+    padding: 0 0 10px;
+  }
+
+  .save-btn {
+    width: 100%;
+    padding: 16px;
+    border-radius: 16px;
+    border: none;
+    font-family: 'Noto Sans SC', sans-serif;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 2px;
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(135deg, var(--accent) 0%, #b8863e 100%);
+    color: #0a0908;
+    transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: 0 4px 20px rgba(212,160,83,0.2);
+  }
+
+  .save-btn::before {
+    content: '';
+    position: absolute;
+    top: 0; left: -100%;
+    width: 100%; height: 100%;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.15), transparent);
+    transition: left 0.6s ease;
+  }
+
+  .save-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 32px rgba(212,160,83,0.3);
+  }
+
+  .save-btn:hover::before { left: 100%; }
+
+  .save-btn:active {
+    transform: translateY(0) scale(0.98);
+    box-shadow: 0 2px 12px rgba(212,160,83,0.2);
+  }
+
+  .save-btn.saving {
+    pointer-events: none;
+    background: linear-gradient(135deg, #a8863e 0%, #8a6d32 100%);
+  }
+
+  .save-btn .btn-text { position: relative; z-index: 1; }
+
+  .save-btn .btn-spinner {
+    display: none;
+    position: relative;
+    z-index: 1;
+  }
+
+  .save-btn.saving .btn-text { display: none; }
+  .save-btn.saving .btn-spinner { display: inline-flex; align-items: center; gap: 8px; }
+
+  .spinner {
+    width: 16px; height: 16px;
+    border: 2px solid rgba(10,9,8,0.2);
+    border-top-color: #0a0908;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .save-secondary {
+    display: flex;
+    justify-content: center;
+    gap: 24px;
+    margin-top: 14px;
+  }
+
+  .save-sec-btn {
+    background: none;
+    border: none;
+    color: var(--fg-dim);
+    font-family: 'Noto Sans SC', sans-serif;
+    font-size: 13px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transition: color 0.3s ease;
+    padding: 6px 0;
+  }
+
+  .save-sec-btn:hover { color: var(--fg-muted); }
+  .save-sec-btn i { font-size: 12px; }
+
+  /* 底部导航 */
+  .bottom-nav {
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 82px;
+    background: rgba(10, 9, 8, 0.85);
+    backdrop-filter: blur(30px) saturate(1.5);
+    border-top: 1px solid rgba(255,255,255,0.04);
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    padding-bottom: 16px;
+    z-index: 50;
+  }
+
+  .nav-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    padding: 8px 16px;
+    border-radius: 12px;
+    transition: all 0.3s ease;
+    position: relative;
+  }
+
+  .nav-item i {
+    font-size: 20px;
+    color: var(--fg-dim);
+    transition: all 0.3s ease;
+  }
+
+  .nav-item span {
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--fg-dim);
+    transition: all 0.3s ease;
+  }
+
+  .nav-item.active i {
+    color: var(--accent);
+    filter: drop-shadow(0 0 6px var(--accent-glow));
+  }
+
+  .nav-item.active span {
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .nav-item.active::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 20px;
+    height: 3px;
+    background: var(--accent);
+    border-radius: 0 0 3px 3px;
+  }
+
+  .nav-item:not(.active):hover i { color: var(--fg-muted); }
+  .nav-item:not(.active):hover span { color: var(--fg-muted); }
+
+  /* 添加标签弹窗 */
+  .modal-overlay {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.6);
+    backdrop-filter: blur(8px);
+    z-index: 100;
+    display: flex;
+    align-items: flex-end;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s ease;
+  }
+
+  .modal-overlay.visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .modal-sheet {
+    width: 100%;
+    background: var(--bg);
+    border-radius: 24px 24px 0 0;
+    padding: 12px 24px 40px;
+    transform: translateY(100%);
+    transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    border-top: 1px solid var(--border);
+  }
+
+  .modal-overlay.visible .modal-sheet {
+    transform: translateY(0);
+  }
+
+  .modal-handle {
+    width: 36px; height: 4px;
+    background: var(--fg-dim);
+    border-radius: 2px;
+    margin: 0 auto 20px;
+    opacity: 0.4;
+  }
+
+  .modal-title {
+    font-family: 'Noto Serif SC', serif;
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--fg);
+    margin-bottom: 16px;
+  }
+
+  .modal-input-wrap {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+
+  .modal-input {
+    flex: 1;
+    padding: 12px 16px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--fg);
+    font-family: 'Noto Sans SC', sans-serif;
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.3s ease;
+  }
+
+  .modal-input:focus { border-color: var(--border-active); }
+
+  .modal-input::placeholder { color: var(--fg-dim); }
+
+  .modal-confirm {
+    padding: 12px 20px;
+    border-radius: 12px;
+    border: none;
+    background: var(--accent);
+    color: var(--bg-deep);
+    font-family: 'Noto Sans SC', sans-serif;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.3s ease;
+  }
+
+  .modal-confirm:hover { opacity: 0.85; }
+
+  .modal-suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .modal-sug-tag {
+    padding: 6px 14px;
+    border-radius: 100px;
+    font-size: 12px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--fg-dim);
+    cursor: pointer;
+    transition: all 0.3s ease;
+    font-family: 'Noto Sans SC', sans-serif;
+  }
+
+  .modal-sug-tag:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  /* Toast */
+  .toast {
+    position: absolute;
+    top: 70px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-20px);
+    padding: 10px 20px;
+    border-radius: 12px;
+    background: rgba(28, 26, 22, 0.9);
+    backdrop-filter: blur(20px);
+    border: 1px solid var(--border);
+    color: var(--fg);
+    font-size: 13px;
+    font-weight: 500;
+    z-index: 200;
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+  }
+
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  .toast i { color: var(--accent); }
+
+  /* 动画 */
+  @keyframes fadeInUp {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .animate-in {
+    animation: fadeInUp 0.5s cubic-bezier(0.4, 0, 0.2, 1) both;
+  }
+
+  .delay-1 { animation-delay: 0.05s; }
+  .delay-2 { animation-delay: 0.1s; }
+  .delay-3 { animation-delay: 0.15s; }
+  .delay-4 { animation-delay: 0.2s; }
+  .delay-5 { animation-delay: 0.25s; }
+  .delay-6 { animation-delay: 0.3s; }
+  .delay-7 { animation-delay: 0.35s; }
+
+  /* 响应式 */
+  @media (max-width: 430px) {
+    .phone-frame {
+      width: 100vw;
+      height: 100vh;
+      border-radius: 0;
+      box-shadow: none;
+    }
+    .dynamic-island { display: none; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+
+<div class="phone-frame">
+  <!-- 灵动岛 -->
+  <div class="dynamic-island"></div>
+
+  <!-- 背景氛围 -->
+  <div class="atmosphere">
+    <div class="atmo-orb"></div>
+    <div class="atmo-orb"></div>
+    <div class="atmo-orb"></div>
+  </div>
+  <canvas id="particles"></canvas>
+
+  <!-- 状态栏 -->
+  <div class="status-bar">
+    <span class="time" id="statusTime">9:41</span>
+    <div class="icons">
+      <i class="fas fa-signal"></i>
+      <i class="fas fa-wifi"></i>
+      <i class="fas fa-battery-full"></i>
+    </div>
+  </div>
+
+  <!-- 主内容 -->
+  <div class="main-content">
+    <!-- 顶部 -->
+    <div class="header animate-in delay-1">
+      <div class="header-title">拾忆</div>
+      <div class="header-actions">
+        <button class="header-btn" aria-label="搜索" onclick="showToast('搜索功能开发中')">
+          <i class="fas fa-search"></i>
+        </button>
+        <button class="header-btn" aria-label="更多" onclick="showToast('更多选项')">
+          <i class="fas fa-ellipsis-v"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- 日期时间 -->
+    <div class="datetime-card animate-in delay-2" onclick="showToast('已记录当前时间')">
+      <div class="datetime-icon">
+        <i class="far fa-clock"></i>
+      </div>
+      <div class="datetime-info">
+        <div class="datetime-date" id="currentDate">2025年1月18日 周六</div>
+        <div class="datetime-time" id="currentTime">下午 2:36 · 农历腊月十九</div>
+      </div>
+      <i class="fas fa-chevron-right datetime-arrow"></i>
+    </div>
+
+    <!-- 此刻输入 -->
+    <div class="moment-section animate-in delay-3">
+      <div class="section-label">此刻</div>
+      <div class="input-wrapper">
+        <div class="input-glow"></div>
+        <textarea class="thought-input" id="thoughtInput"
+          placeholder="记录此刻的想法..."
+          maxlength="500"
+          oninput="updateCharCount()"></textarea>
+      </div>
+      <div class="input-footer">
+        <span class="char-count" id="charCount">0 / 500</span>
+        <div class="input-tools">
+          <button class="tool-btn" aria-label="加粗" onclick="showToast('已切换粗体')"><i class="fas fa-bold"></i></button>
+          <button class="tool-btn" aria-label="斜体" onclick="showToast('已切换斜体')"><i class="fas fa-italic"></i></button>
+          <button class="tool-btn" aria-label="列表" onclick="showToast('已插入列表')"><i class="fas fa-list-ul"></i></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 标签 -->
+    <div class="tags-section animate-in delay-4">
+      <div class="section-label">标签</div>
+      <div class="tags-container" id="tagsContainer">
+        <span class="tag active" data-tag="午后" onclick="toggleTag(this)">午后</span>
+        <span class="tag" data-tag="顿悟" onclick="toggleTag(this)">顿悟</span>
+        <span class="tag" data-tag="激动" onclick="toggleTag(this)">激动</span>
+        <span class="tag" data-tag="平静" onclick="toggleTag(this)">平静</span>
+        <span class="tag" data-tag="怅然" onclick="toggleTag(this)">怅然</span>
+        <button class="tag-add" onclick="openTagModal()">
+          <i class="fas fa-plus"></i> 添加标签
+        </button>
+      </div>
+    </div>
+
+    <!-- 心情指示 -->
+    <div class="mood-indicator animate-in delay-5">
+      <div class="mood-row">
+        <span class="mood-label">心情指数</span>
+        <span class="mood-value" id="moodValue">平静 · 50</span>
+      </div>
+      <div class="mood-slider-track" id="moodTrack">
+        <div class="mood-slider-fill" id="moodFill" style="width: 50%"></div>
+        <div class="mood-slider-thumb" id="moodThumb" style="left: 50%"></div>
+      </div>
+      <div class="mood-labels">
+        <span>低落</span>
+        <span>平静</span>
+        <span>愉悦</span>
+      </div>
+    </div>
+
+    <!-- 附加选项 -->
+    <div class="options-section animate-in delay-6">
+      <div class="section-label">附件</div>
+      <div class="options-grid">
+        <div class="option-card" onclick="showToast('照片功能开发中')">
+          <div class="option-icon photo"><i class="fas fa-image"></i></div>
+          <div>
+            <div class="option-text">照片</div>
+            <div class="option-hint">记录画面</div>
+          </div>
+        </div>
+        <div class="option-card" onclick="showToast('位置已获取')">
+          <div class="option-icon location"><i class="fas fa-map-marker-alt"></i></div>
+          <div>
+            <div class="option-text">位置</div>
+            <div class="option-hint">标记地点</div>
+          </div>
+        </div>
+        <div class="option-card" onclick="showToast('语音录制中...')">
+          <div class="option-icon voice"><i class="fas fa-microphone"></i></div>
+          <div>
+            <div class="option-text">语音</div>
+            <div class="option-hint">说出感受</div>
+          </div>
+        </div>
+        <div class="option-card" onclick="showToast('已选择心情图标')">
+          <div class="option-icon mood"><i class="far fa-smile"></i></div>
+          <div>
+            <div class="option-text">表情</div>
+            <div class="option-hint">选择图标</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 保存 -->
+    <div class="save-area animate-in delay-7">
+      <button class="save-btn" id="saveBtn" onclick="saveRecord()">
+        <span class="btn-text">保存此刻</span>
+        <span class="btn-spinner"><span class="spinner"></span> 保存中</span>
+      </button>
+      <div class="save-secondary">
+        <button class="save-sec-btn" onclick="showToast('已存为草稿')">
+          <i class="far fa-bookmark"></i> 存草稿
+        </button>
+        <button class="save-sec-btn" onclick="showToast('已清空内容')">
+          <i class="fas fa-redo-alt"></i> 重写
+        </button>
+        <button class="save-sec-btn" onclick="showToast('已分享')">
+          <i class="fas fa-share-alt"></i> 分享
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 底部导航 -->
+  <nav class="bottom-nav" aria-label="主导航">
+    <div class="nav-item active" onclick="switchNav(this)" role="button" tabindex="0" aria-label="记录">
+      <i class="fas fa-pen-nib"></i>
+      <span>记录</span>
+    </div>
+    <div class="nav-item" onclick="switchNav(this)" role="button" tabindex="0" aria-label="时光">
+      <i class="fas fa-hourglass-half"></i>
+      <span>时光</span>
+    </div>
+    <div class="nav-item" onclick="switchNav(this)" role="button" tabindex="0" aria-label="足迹">
+      <i class="fas fa-map-marked-alt"></i>
+      <span>足迹</span>
+    </div>
+    <div class="nav-item" onclick="switchNav(this)" role="button" tabindex="0" aria-label="我的">
+      <i class="far fa-user"></i>
+      <span>我的</span>
+    </div>
+  </nav>
+
+  <!-- 添加标签弹窗 -->
+  <div class="modal-overlay" id="tagModal" onclick="closeTagModal(event)">
+    <div class="modal-sheet" onclick="event.stopPropagation()">
+      <div class="modal-handle"></div>
+      <div class="modal-title">添加标签</div>
+      <div class="modal-input-wrap">
+        <input type="text" class="modal-input" id="newTagInput" placeholder="输入新标签..." maxlength="8">
+        <button class="modal-confirm" onclick="addNewTag()">添加</button>
+      </div>
+      <div class="modal-suggestions" id="suggestions">
+        <button class="modal-sug-tag" onclick="addSugTag(this)">感悟</button>
+        <button class="modal-sug-tag" onclick="addSugTag(this)">夜晚</button>
+        <button class="modal-sug-tag" onclick="addSugTag(this)">思念</button>
+        <button class="modal-sug-tag" onclick="addSugTag(this)">微醺</button>
+        <button class="modal-sug-tag" onclick="addSugTag(this)">独处</button>
+        <button class="modal-sug-tag" onclick="addSugTag(this)">释然</button>
+        <button class="modal-sug-tag" onclick="addSugTag(this)">落日</button>
+        <button class="modal-sug-tag" onclick="addSugTag(this)">暴雨</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast">
+    <i class="fas fa-check-circle"></i>
+    <span id="toastText"></span>
+  </div>
+</div>
+
+<script>
+  // === 时间更新 ===
+  function updateDateTime() {
+    const now = new Date();
+    const h = now.getHours();
+    const m = String(now.getMinutes()).padStart(2, '0');
+    document.getElementById('statusTime').textContent = `${h}:${m}`;
+
+    const weekdays = ['周日','周一','周二','周三','周四','周五','周六'];
+    const dateStr = `${now.getFullYear()}年${now.getMonth()+1}月${now.getDate()}日 ${weekdays[now.getDay()]}`;
+    const period = h < 6 ? '凌晨' : h < 9 ? '早上' : h < 12 ? '上午' : h < 14 ? '中午' : h < 18 ? '下午' : h < 22 ? '晚上' : '深夜';
+    const timeStr = `${period} ${h}:${m}`;
+    document.getElementById('currentDate').textContent = dateStr;
+    document.getElementById('currentTime').textContent = timeStr;
+  }
+  updateDateTime();
+  setInterval(updateDateTime, 10000);
+
+  // === 字数统计 ===
+  function updateCharCount() {
+    const input = document.getElementById('thoughtInput');
+    const count = input.value.length;
+    const el = document.getElementById('charCount');
+    el.textContent = `${count} / 500`;
+    el.classList.toggle('warn', count > 450);
+  }
+
+  // === 标签切换 ===
+  function toggleTag(el) {
+    el.classList.toggle('active');
+    if (el.classList.contains('active')) {
+      // 添加微小的弹跳效果
+      el.style.transform = 'scale(1.08)';
+      setTimeout(() => { el.style.transform = ''; }, 200);
+    }
+  }
+
+  // === 标签弹窗 ===
+  function openTagModal() {
+    document.getElementById('tagModal').classList.add('visible');
+    setTimeout(() => document.getElementById('newTagInput').focus(), 400);
+  }
+
+  function closeTagModal(e) {
+    if (e && e.target !== e.currentTarget) return;
+    document.getElementById('tagModal').classList.remove('visible');
+    document.getElementById('newTagInput').value = '';
+  }
+
+  function addNewTag() {
+    const input = document.getElementById('newTagInput');
+    const text = input.value.trim();
+    if (!text) return;
+    if (text.length > 8) {
+      showToast('标签最多8个字');
+      return;
+    }
+    // 检查重复
+    const existing = document.querySelectorAll('#tagsContainer .tag');
+    for (const tag of existing) {
+      if (tag.dataset.tag === text) {
+        showToast('标签已存在');
+        return;
+      }
+    }
+    insertTag(text);
+    input.value = '';
+    showToast(`已添加「${text}」`);
+  }
+
+  function addSugTag(el) {
+    const text = el.textContent.trim();
+    const existing = document.querySelectorAll('#tagsContainer .tag');
+    for (const tag of existing) {
+      if (tag.dataset.tag === text) {
+        showToast('标签已存在');
+        return;
+      }
+    }
+    insertTag(text);
+    showToast(`已添加「${text}」`);
+  }
+
+  function insertTag(text) {
+    const addBtn = document.querySelector('#tagsContainer .tag-add');
+    const span = document.createElement('span');
+    span.className = 'tag active';
+    span.dataset.tag = text;
+    span.textContent = text;
+    span.onclick = function() { toggleTag(this); };
+    span.style.animation = 'fadeInUp 0.35s cubic-bezier(0.4,0,0.2,1) both';
+    document.getElementById('tagsContainer').insertBefore(span, addBtn);
+  }
+
+  // 回车添加标签
+  document.getElementById('newTagInput').addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') addNewTag();
+  });
+
+  // === 心情滑块 ===
+  const moodTrack = document.getElementById('moodTrack');
+  const moodThumb = document.getElementById('moodThumb');
+  const moodFill = document.getElementById('moodFill');
+  const moodValue = document.getElementById('moodValue');
+  let isDragging = false;
+
+  function setMood(percent) {
+    percent = Math.max(0, Math.min(100, percent));
+    moodThumb.style.left = percent + '%';
+    moodFill.style.width = percent + '%';
+
+    let label;
+    if (percent < 20) label = '低落';
+    else if (percent < 40) label = '忧郁';
+    else if (percent < 60) label = '平静';
+    else if (percent < 80) label = '舒畅';
+    else label = '愉悦';
+
+    moodValue.textContent = `${label} · ${Math.round(percent)}`;
+  }
+
+  function getMoodFromEvent(e) {
+    const rect = moodTrack.getBoundingClientRect();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    return ((clientX - rect.left) / rect.width) * 100;
+  }
+
+  moodTrack.addEventListener('mousedown', (e) => {
+    isDragging = true;
+    moodThumb.classList.add('dragging');
+    setMood(getMoodFromEvent(e));
+  });
+
+  moodThumb.addEventListener('mousedown', (e) => {
+    isDragging = true;
+    moodThumb.classList.add('dragging');
+    e.preventDefault();
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    if (!isDragging) return;
+    setMood(getMoodFromEvent(e));
+  });
+
+  document.addEventListener('mouseup', () => {
+    if (isDragging) {
+      isDragging = false;
+      moodThumb.classList.remove('dragging');
+    }
+  });
+
+  // 触摸支持
+  moodTrack.addEventListener('touchstart', (e) => {
+    isDragging = true;
+    moodThumb.classList.add('dragging');
+    setMood(getMoodFromEvent(e));
+  }, { passive: true });
+
+  moodThumb.addEventListener('touchstart', (e) => {
+    isDragging = true;
+    moodThumb.classList.add('dragging');
+  }, { passive: true });
+
+  document.addEventListener('touchmove', (e) => {
+    if (!isDragging) return;
+    setMood(getMoodFromEvent(e));
+  }, { passive: true });
+
+  document.addEventListener('touchend', () => {
+    if (isDragging) {
+      isDragging = false;
+      moodThumb.classList.remove('dragging');
+    }
+  });
+
+  // === 保存 ===
+  function saveRecord() {
+    const btn = document.getElementById('saveBtn');
+    btn.classList.add('saving');
+    setTimeout(() => {
+      btn.classList.remove('saving');
+      showToast('已保存到拾忆');
+    }, 1200);
+  }
+
+  // === 导航切换 ===
+  function switchNav(el) {
+    document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+    el.classList.add('active');
+    const label = el.querySelector('span').textContent;
+    if (label !== '记录') {
+      showToast(`「${label}」页面开发中`);
+    }
+  }
+
+  // === Toast ===
+  let toastTimer;
+  function showToast(msg) {
+    const toast = document.getElementById('toast');
+    const text = document.getElementById('toastText');
+    text.textContent = msg;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('show'), 2200);
+  }
+
+  // === 粒子系统 ===
+  const canvas = document.getElementById('particles');
+  const ctx = canvas.getContext('2d');
+  let particles = [];
+
+  function resizeCanvas() {
+    const frame = canvas.parentElement;
+    canvas.width = frame.clientWidth * 2;
+    canvas.height = frame.clientHeight * 2;
+    canvas.style.width = frame.clientWidth + 'px';
+    canvas.style.height = frame.clientHeight + 'px';
+    ctx.scale(2, 2);
+  }
+
+  resizeCanvas();
+  window.addEventListener('resize', resizeCanvas);
+
+  class Particle {
+    constructor() {
+      this.reset();
+    }
+
+    reset() {
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      this.x = Math.random() * w;
+      this.y = Math.random() * h;
+      this.size = Math.random() * 1.8 + 0.4;
+      this.speedX = (Math.random() - 0.5) * 0.15;
+      this.speedY = (Math.random() - 0.5) * 0.15 - 0.08;
+      this.opacity = Math.random() * 0.35 + 0.05;
+      this.fadeSpeed = Math.random() * 0.003 + 0.001;
+      this.growing = Math.random() > 0.5;
+      this.hue = 35 + Math.random() * 15; // 暖色调
+    }
+
+    update() {
+      this.x += this.speedX;
+      this.y += this.speedY;
+
+      if (this.growing) {
+        this.opacity += this.fadeSpeed;
+        if (this.opacity >= 0.4) this.growing = false;
+      } else {
+        this.opacity -= this.fadeSpeed;
+        if (this.opacity <= 0.02) this.reset();
+      }
+
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      if (this.x < -10 || this.x > w + 10 || this.y < -10 || this.y > h + 10) {
+        this.reset();
+      }
+    }
+
+    draw() {
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, Math.max(0.1, this.size), 0, Math.PI * 2);
+      ctx.fillStyle = `hsla(${this.hue}, 60%, 70%, ${this.opacity})`;
+      ctx.fill();
+
+      // 光晕
+      if (this.size > 1) {
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size * 3, 0, Math.PI * 2);
+        ctx.fillStyle = `hsla(${this.hue}, 60%, 70%, ${this.opacity * 0.15})`;
+        ctx.fill();
+      }
+    }
+  }
+
+  // 初始化粒子
+  for (let i = 0; i < 30; i++) {
+    particles.push(new Particle());
+  }
+
+  function animateParticles() {
+    ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+    particles.forEach(p => {
+      p.update();
+      p.draw();
+    });
+    requestAnimationFrame(animateParticles);
+  }
+
+  animateParticles();
+</script>
+</body>
+</html>

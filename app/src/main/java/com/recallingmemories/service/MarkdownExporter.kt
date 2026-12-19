@@ -40,6 +40,10 @@ class MarkdownExporter @Inject constructor() {
                     sb.appendLine("- 👥 $names")
                 }
 
+                if (memory.tags.isNotEmpty()) {
+                    sb.appendLine("- 标签：${memory.tags.joinToString("、")}")
+                }
+
                 memory.moodTag?.let {
                     sb.appendLine("- $it")
                 }

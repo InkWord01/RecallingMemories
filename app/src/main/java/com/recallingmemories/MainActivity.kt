@@ -24,21 +24,30 @@ import com.recallingmemories.ui.theme.RecappTheme
 import com.recallingmemories.ui.theme.ThemeManager
 import com.recallingmemories.ui.theme.isDarkTheme
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.MutableStateFlow
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    private val currentIntent = MutableStateFlow<Intent?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        val app = application as App
         // 必须在 super.onCreate 前安装 SplashScreen：否则 Activity 主题停在上面的
         // Theme.RecallingMemories.Splash（含忆字图标），首帧 Compose 渲染「拾忆」标题时
         // 会与残留的 Splash 图标叠加，出现「两次拾忆」的视觉错位。
-        installSplashScreen()
+        val splashScreen = installSplashScreen()
+        // 待恢复备份替换 DB/附件期间停留启动页，等后台恢复流程完成后再渲染业务内容。
+        splashScreen.setKeepOnScreenCondition { !app.restoreCompleted.value }
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        currentIntent.value = intent
 
         // 适配 Realme UI 7.0 挖孔屏/刘海屏
         setupDisplayCutout()
 
         setContent {
+            val restoreCompleted by app.restoreCompleted.collectAsState()
+            val activeIntent by currentIntent.collectAsState()
             // ThemeManager 已在 App.onCreate 初始化，这里只读取当前主题。
             val currentTheme by ThemeManager.currentTheme.collectAsState()
             RecappTheme {
@@ -67,7 +76,9 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    AppNavGraph(intent = intent)
+                    if (restoreCompleted) {
+                        AppNavGraph(intent = activeIntent ?: intent)
+                    }
                 }
             }
         }
@@ -87,5 +98,6 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        currentIntent.value = intent
     }
 }

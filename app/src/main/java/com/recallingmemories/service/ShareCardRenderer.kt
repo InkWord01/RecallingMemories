@@ -36,7 +36,6 @@ class ShareCardRenderer @Inject constructor(
                 Template.MINIMAL -> renderMinimal(canvas, memory)
                 Template.POLAROID -> renderPolaroid(canvas, memory)
                 Template.KRAFT -> renderKraft(canvas, memory)
-                else -> renderMinimal(canvas, memory)
             }
 
             val outputStream = ByteArrayOutputStream()
@@ -210,13 +209,9 @@ class ShareCardRenderer @Inject constructor(
         canvas.drawText("— 拾忆 RecallingMemories —", PADDING, CARD_HEIGHT - PADDING, brandPaint)
     }
 
-    enum class Template(val displayName: String, val isPro: Boolean) {
-        MINIMAL("极简", false),
-        POLAROID("拍立得", false),
-        KRAFT("卡纸", false),
-        MAGAZINE("杂志", true),
-        FILM("胶片", true),
-        INK("水墨", true),
-        NEON("霓虹", true)
+    enum class Template(val displayName: String) {
+        MINIMAL("极简"),
+        POLAROID("拍立得"),
+        KRAFT("卡纸")
     }
 }

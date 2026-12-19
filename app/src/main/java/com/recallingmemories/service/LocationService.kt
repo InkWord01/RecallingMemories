@@ -4,109 +4,164 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Geocoder
-import android.location.Location
+import android.util.Log
 import androidx.core.content.ContextCompat
-import com.amap.api.location.AMapLocation
 import com.amap.api.location.AMapLocationClient
 import com.amap.api.location.AMapLocationClientOption
 import com.amap.api.location.AMapLocationListener
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
 
+/** 定位结果：保留经纬度与高德返回的 POI/地址，避免上层只拿到经纬度。 */
+data class ResolvedLocation(
+    val latitude: Double,
+    val longitude: Double,
+    val accuracy: Float,
+    val name: String?
+)
+
 /**
  * 定位服务。
  *
- * 之所以使用高德定位 SDK（AMapLocationClient）而非 Google Play Services 的
+ * 使用高德定位 SDK（AMapLocationClient）而非 Google Play Services 的
  * FusedLocationProviderClient：国产真我/OPPO 等设备普遍无 GMS，FusedLocationClient
- * 的 getCurrentLocation 永不回调，会导致地图页/记录页一直停留在「正在获取位置...」。
- * 高德 SDK 不依赖 GMS，单次定位即可拿到经纬度与 POI。
+ * 的 getCurrentLocation 永不回调。高德 SDK 不依赖 GMS，单次定位即可拿到经纬度与 POI。
  */
 @Singleton
 class LocationService @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
+    companion object {
+        private const val TAG = "LocationService"
+        private const val LOCATION_TIMEOUT_MS = 15_000L
+        private const val GEOCODER_TIMEOUT_MS = 5_000L
+    }
+
     /**
-     * 请求一次当前位置。
-     *
-     * 单次定位模式：内部创建 AMapLocationClient、设置 setOnceLocation(true)、
-     * 在回调里 resume 协程并 stopLocation/destroy，避免泄漏。
+     * 请求一次当前位置，优先使用高德结果自带的 POI/地址；缺失时再用系统 Geocoder 兜底。
+     * 未同意隐私说明或未授权定位权限时直接返回 null，不初始化高德 SDK。
      */
-    suspend fun requestCurrentLocation(): Location? {
+    suspend fun requestCurrentLocation(): ResolvedLocation? {
         if (!hasLocationPermission()) return null
+        if (!PrivacyConsentManager.ensureSdkPrivacyAgreed(context)) return null
 
-        return try {
-            // 高德定位 SDK 要求先同意隐私合规，App.onCreate 已调用 updatePrivacyShow/Agree。
-            AMapLocationClient.updatePrivacyShow(context, true, true)
-            AMapLocationClient.updatePrivacyAgree(context, true)
+        val amapResult = try {
+            withTimeoutOrNull(LOCATION_TIMEOUT_MS) { requestAmapLocation() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "高德单次定位异常", e)
+            null
+        }
+        if (amapResult == null) {
+            Log.w(TAG, "高德单次定位超时或失败")
+            return null
+        }
+        if (!amapResult.name.isNullOrBlank()) return amapResult
 
-            val client = AMapLocationClient(context)
+        // 高德地址为空时才走系统 Geocoder 兜底，并限制等待时间防止无 GMS 设备卡住。
+        val fallback = try {
+            withTimeoutOrNull(GEOCODER_TIMEOUT_MS) {
+                reverseGeocode(amapResult.latitude, amapResult.longitude)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "系统 Geocoder 反查失败", e)
+            null
+        }
+        return amapResult.copy(name = fallback)
+    }
+
+    private suspend fun requestAmapLocation(): ResolvedLocation? =
+        suspendCancellableCoroutine { cont ->
+            val client = try {
+                AMapLocationClient(context)
+            } catch (e: Exception) {
+                Log.w(TAG, "创建高德定位客户端失败", e)
+                if (cont.isActive) cont.resume(null)
+                return@suspendCancellableCoroutine
+            }
             val option = AMapLocationClientOption().apply {
-                // 单次定位
                 isOnceLocation = true
-                // 高精度
                 locationMode = AMapLocationClientOption.AMapLocationMode.Hight_Accuracy
-                // 返回地址描述
                 isNeedAddress = true
-                // 关闭缓存，避免拿到上次旧位置
                 isLocationCacheEnable = false
-                // 超时 10s，超时后回调错误码
                 httpTimeOut = 10_000L
             }
             client.setLocationOption(option)
 
-            suspendCancellableCoroutine<AMapLocation?> { cont ->
-                val listener = AMapLocationListener { aMapLocation ->
-                    val result = if (aMapLocation != null && aMapLocation.errorCode == 0) {
-                        aMapLocation
-                    } else {
-                        null
-                    }
-                    runCatching { client.stopLocation() }
-                    runCatching { client.onDestroy() }
-                    if (cont.isActive) cont.resume(result)
-                }
-                client.setLocationListener(listener)
-
-                // startLocation 若抛异常，invokeOnCancellation 不会触发，需在此 catch 里
-                // 主动 stop+destroy 并 resume(null)，否则 client 泄漏。
-                try {
-                    client.startLocation()
-                } catch (e: Exception) {
-                    runCatching { client.stopLocation() }
-                    runCatching { client.onDestroy() }
-                    if (cont.isActive) cont.resume(null)
-                }
-
-                cont.invokeOnCancellation {
-                    runCatching { client.stopLocation() }
-                    runCatching { client.onDestroy() }
-                }
-            }?.toAndroidLocation()
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    suspend fun reverseGeocode(location: Location): String? = withContext(Dispatchers.IO) {
-        try {
-            val geocoder = Geocoder(context, Locale.CHINA)
-            @Suppress("DEPRECATION")
-            val addresses = geocoder.getFromLocation(
-                location.latitude, location.longitude, 1
-            )
-            addresses?.firstOrNull()?.let { address ->
-                address.featureName ?: address.subLocality ?: address.locality
+            var finished = false
+            fun cleanup() {
+                runCatching { client.stopLocation() }
+                runCatching { client.onDestroy() }
             }
-        } catch (e: Exception) {
-            null
+            fun finish(result: ResolvedLocation?) {
+                if (finished) return
+                finished = true
+                cleanup()
+                if (cont.isActive) cont.resume(result)
+            }
+
+            val listener = AMapLocationListener { aMapLocation ->
+                if (aMapLocation != null && aMapLocation.errorCode == 0) {
+                    val name = aMapLocation.poiName?.takeIf { it.isNotBlank() }
+                        ?: aMapLocation.address?.takeIf { it.isNotBlank() }
+                    finish(
+                        ResolvedLocation(
+                            latitude = aMapLocation.latitude,
+                            longitude = aMapLocation.longitude,
+                            accuracy = aMapLocation.accuracy,
+                            name = name
+                        )
+                    )
+                } else {
+                    Log.w(
+                        TAG,
+                        "高德定位失败: errorCode=${aMapLocation?.errorCode}, info=${aMapLocation?.errorInfo}"
+                    )
+                    finish(null)
+                }
+            }
+            client.setLocationListener(listener)
+
+            try {
+                client.startLocation()
+            } catch (e: Exception) {
+                Log.w(TAG, "启动高德定位失败", e)
+                finish(null)
+            }
+
+            cont.invokeOnCancellation {
+                if (!finished) {
+                    finished = true
+                    cleanup()
+                }
+            }
         }
-    }
+
+    suspend fun reverseGeocode(latitude: Double, longitude: Double): String? =
+        withContext(Dispatchers.IO) {
+            try {
+                val geocoder = Geocoder(context, Locale.CHINA)
+                @Suppress("DEPRECATION")
+                val addresses = geocoder.getFromLocation(latitude, longitude, 1)
+                addresses?.firstOrNull()?.let { address ->
+                    address.featureName ?: address.subLocality ?: address.locality
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Geocoder 反查异常", e)
+                null
+            }
+        }
 
     private fun hasLocationPermission(): Boolean {
         return ContextCompat.checkSelfPermission(
@@ -115,21 +170,5 @@ class LocationService @Inject constructor(
             ContextCompat.checkSelfPermission(
                 context, Manifest.permission.ACCESS_COARSE_LOCATION
             ) == PackageManager.PERMISSION_GRANTED
-    }
-
-    /** 把高德 AMapLocation 转成 android.location.Location，保持上层调用方契约不变。 */
-    private fun AMapLocation.toAndroidLocation(): Location {
-        return Location("amap").apply {
-            latitude = this@toAndroidLocation.latitude
-            longitude = this@toAndroidLocation.longitude
-            accuracy = this@toAndroidLocation.accuracy
-            time = this@toAndroidLocation.time
-        }
-    }
-
-    /** 高德单次定位结果自带的 POI/地址，优先于 Geocoder 网络反查，离线也可用。 */
-    fun poiNameFromLastResult(aMapLocation: AMapLocation): String? {
-        return aMapLocation.poiName?.takeIf { it.isNotBlank() }
-            ?: aMapLocation.address?.takeIf { it.isNotBlank() }
     }
 }

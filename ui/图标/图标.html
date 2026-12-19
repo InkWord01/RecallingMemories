@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>拾忆 — 图标生成</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    min-height: 100vh;
+    background: #0a0908;
+    color: #ede8df;
+    font-family: 'Noto Sans SC', sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 40px;
+    padding: 40px 20px;
+  }
+
+  h1 {
+    font-size: 20px;
+    font-weight: 600;
+    color: #8a8279;
+    letter-spacing: 4px;
+  }
+
+  .icon-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 60px;
+  }
+
+  .icon-block {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .icon-preview {
+    border-radius: 8px;
+    border: 1px solid rgba(212,160,83,0.15);
+    padding: 16px;
+    background: rgba(28,26,22,0.5);
+    image-rendering: pixelated;
+  }
+
+  .icon-preview.large {
+    image-rendering: auto;
+  }
+
+  .icon-label {
+    font-size: 13px;
+    color: #5c564e;
+    letter-spacing: 1px;
+  }
+
+  .download-btn {
+    padding: 10px 28px;
+    border-radius: 10px;
+    border: 1px solid rgba(212,160,83,0.2);
+    background: rgba(212,160,83,0.08);
+    color: #d4a053;
+    font-family: 'Noto Sans SC', sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    letter-spacing: 1px;
+  }
+
+  .download-btn:hover {
+    background: rgba(212,160,83,0.15);
+    border-color: rgba(212,160,83,0.4);
+    transform: translateY(-1px);
+  }
+</style>
+</head>
+<body>
+
+<h1>拾忆 APP ICON</h1>
+
+<div class="icon-row">
+  <!-- 28x28 -->
+  <div class="icon-block">
+    <div class="icon-preview">
+      <canvas id="icon28" width="28" height="28"></canvas>
+    </div>
+    <span class="icon-label">28 × 28</span>
+    <button class="download-btn" onclick="download('icon28', 'icon-28x28.png')">下载 PNG</button>
+  </div>
+
+  <!-- 108x108 -->
+  <div class="icon-block">
+    <div class="icon-preview large">
+      <canvas id="icon108" width="108" height="108"></canvas>
+    </div>
+    <span class="icon-label">108 × 108</span>
+    <button class="download-btn" onclick="download('icon108', 'icon-108x108.png')">下载 PNG</button>
+  </div>
+</div>
+
+<script>
+function drawIcon(canvasId, size) {
+  const c = document.getElementById(canvasId);
+  const ctx = c.getContext('2d');
+  const s = size;
+  const cx = s / 2;
+  const cy = s / 2;
+
+  // 圆角裁剪
+  const r = s * 0.22;
+  ctx.beginPath();
+  ctx.moveTo(r, 0);
+  ctx.lineTo(s - r, 0);
+  ctx.quadraticCurveTo(s, 0, s, r);
+  ctx.lineTo(s, s - r);
+  ctx.quadraticCurveTo(s, s, s - r, s);
+  ctx.lineTo(r, s);
+  ctx.quadraticCurveTo(0, s, 0, s - r);
+  ctx.lineTo(0, r);
+  ctx.quadraticCurveTo(0, 0, r, 0);
+  ctx.closePath();
+  ctx.clip();
+
+  // 背景渐变：深暖色到金色
+  const bgGrad = ctx.createLinearGradient(0, 0, s, s);
+  bgGrad.addColorStop(0, '#1a1510');
+  bgGrad.addColorStop(0.5, '#1e1812');
+  bgGrad.addColorStop(1, '#2a1f14');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, s, s);
+
+  // 底部暖光晕
+  const glow = ctx.createRadialGradient(cx, s * 0.85, 0, cx, s * 0.85, s * 0.7);
+  glow.addColorStop(0, 'rgba(212,160,83,0.18)');
+  glow.addColorStop(1, 'rgba(212,160,83,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, s, s);
+
+  // 顶部微光
+  const topGlow = ctx.createRadialGradient(cx * 0.7, s * 0.15, 0, cx * 0.7, s * 0.15, s * 0.5);
+  topGlow.addColorStop(0, 'rgba(212,160,83,0.06)');
+  topGlow.addColorStop(1, 'rgba(212,160,83,0)');
+  ctx.fillStyle = topGlow;
+  ctx.fillRect(0, 0, s, s);
+
+  // 绘制"忆"字
+  if (s >= 108) {
+    // 108px 版本：精细绘制
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    // 字体阴影光晕
+    ctx.shadowColor = 'rgba(212,160,83,0.35)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 2;
+
+    ctx.font = `700 ${s * 0.52}px "Noto Serif SC", "SimSun", "STSong", serif`;
+    ctx.fillStyle = '#d4a053';
+    ctx.fillText('忆', cx, cy + 1);
+
+    // 再画一层去掉阴影的，让字更清晰
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(237,232,223,0.15)';
+    ctx.fillText('忆', cx, cy);
+
+    ctx.restore();
+
+    // 底部装饰线
+    const lineW = s * 0.28;
+    const lineY = cy + s * 0.28;
+    const lineGrad = ctx.createLinearGradient(cx - lineW / 2, 0, cx + lineW / 2, 0);
+    lineGrad.addColorStop(0, 'rgba(212,160,83,0)');
+    lineGrad.addColorStop(0.3, 'rgba(212,160,83,0.4)');
+    lineGrad.addColorStop(0.7, 'rgba(212,160,83,0.4)');
+    lineGrad.addColorStop(1, 'rgba(212,160,83,0)');
+    ctx.strokeStyle = lineGrad;
+    ctx.lineWidth = Math.max(1, s * 0.012);
+    ctx.beginPath();
+    ctx.moveTo(cx - lineW / 2, lineY);
+    ctx.lineTo(cx + lineW / 2, lineY);
+    ctx.stroke();
+
+    // 左上角小点装饰
+    ctx.fillStyle = 'rgba(212,160,83,0.2)';
+    ctx.beginPath();
+    ctx.arc(s * 0.18, s * 0.18, Math.max(1, s * 0.015), 0, Math.PI * 2);
+    ctx.fill();
+
+  } else {
+    // 28px 版本：极简
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    ctx.shadowColor = 'rgba(212,160,83,0.4)';
+    ctx.shadowBlur = 3;
+
+    ctx.font = `700 ${s * 0.6}px "Noto Serif SC", "SimSun", "STSong", serif`;
+    ctx.fillStyle = '#d4a053';
+    ctx.fillText('忆', cx, cy + 0.5);
+
+    ctx.restore();
+  }
+
+  // 顶部高光条（模拟玻璃质感）
+  const hlGrad = ctx.createLinearGradient(0, 0, 0, s * 0.35);
+  hlGrad.addColorStop(0, 'rgba(255,255,255,0.04)');
+  hlGrad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = hlGrad;
+  ctx.fillRect(0, 0, s, s * 0.35);
+}
+
+// 绘制两个尺寸
+drawIcon('icon28', 28);
+drawIcon('icon108', 108);
+
+// 下载功能
+function download(canvasId, filename) {
+  const c = document.getElementById(canvasId);
+  const link = document.createElement('a');
+  link.download = filename;
+  link.href = c.toDataURL('image/png');
+  link.click();
+}
+</script>
+</body>
+</html>

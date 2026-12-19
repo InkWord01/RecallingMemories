@@ -259,7 +259,7 @@ fun ExportScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             Text(
-                text = "导出内容包括：文字、日期时间、地点、人物、心情标签",
+                text = "导出内容包括：文字、日期时间、地点、人物、标签、心情",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

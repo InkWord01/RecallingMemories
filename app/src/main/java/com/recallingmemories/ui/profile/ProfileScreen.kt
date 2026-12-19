@@ -51,6 +51,7 @@ import com.recallingmemories.ui.component.SettingsDivider
 import com.recallingmemories.ui.component.SettingsGroupCard
 import com.recallingmemories.ui.component.SettingsRow
 import com.recallingmemories.ui.component.UserCard
+import com.recallingmemories.ui.component.recappBackground
 import com.recallingmemories.ui.onthistday.OnThisDayViewModel
 import com.recallingmemories.ui.people.PeopleManagementViewModel
 import com.recallingmemories.ui.theme.AppSpacing
@@ -70,6 +71,7 @@ fun ProfileScreen(
     onPrivacyPolicyClick: () -> Unit = {},
     onTermsOfServiceClick: () -> Unit = {},
     onThemeSettingsClick: () -> Unit = {},
+    onSearchClick: (() -> Unit)? = null,
     onThisDayViewModel: OnThisDayViewModel = hiltViewModel(),
     peopleViewModel: PeopleManagementViewModel = hiltViewModel()
 ) {
@@ -80,31 +82,9 @@ fun ProfileScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .recappBackground()
     ) {
-        var showMoreMenu by remember { mutableStateOf(false) }
-        RecordHeader(
-            onMoreClick = { showMoreMenu = true },
-            moreContent = {
-                DropdownMenu(
-                    expanded = showMoreMenu,
-                    onDismissRequest = { showMoreMenu = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("主题设置") },
-                        onClick = { showMoreMenu = false; onThemeSettingsClick() }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("帮助中心") },
-                        onClick = { showMoreMenu = false; onHelpCenterClick() }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("关于拾忆") },
-                        onClick = { showMoreMenu = false; onAboutClick() }
-                    )
-                }
-            }
-        )
+        RecordHeader(onSearchClick = onSearchClick)
 
         Column(
             modifier = Modifier
@@ -116,7 +96,7 @@ fun ProfileScreen(
             // 用户卡片：点击查看关于
             UserCard(
                 userName = "拾忆用户",
-                subtitle = "本地存储",
+                subtitle = "本地存储 · 数据只留在本机",
                 onClick = onAboutClick
             )
 

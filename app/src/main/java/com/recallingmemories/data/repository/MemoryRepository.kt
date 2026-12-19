@@ -7,8 +7,12 @@ import com.recallingmemories.data.db.PersonDao
 import com.recallingmemories.data.model.MemoryEntity
 import com.recallingmemories.data.model.MemoryPersonCrossRef
 import com.recallingmemories.data.model.MemoryWithRelations
+import com.recallingmemories.service.AttachmentStore
+import com.recallingmemories.service.WidgetSnapshotPublisher
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import java.util.UUID
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -17,7 +21,8 @@ class MemoryRepository @Inject constructor(
     private val memoryDao: MemoryDao,
     private val personDao: PersonDao,
     private val database: AppDatabase,
-    private val attachmentRepository: AttachmentRepository
+    private val attachmentRepository: AttachmentRepository,
+    private val widgetSnapshotPublisher: WidgetSnapshotPublisher
 ) {
     fun getAllWithRelations(): Flow<List<MemoryWithRelations>> =
         memoryDao.getAllWithRelations()
@@ -38,18 +43,37 @@ class MemoryRepository @Inject constructor(
         memoryDao.update(memory)
 
     suspend fun delete(memory: MemoryEntity) {
-        // FK 级联只删 DB 行，不删磁盘文件；先清附件文件再删记忆行。
-        attachmentRepository.deleteByMemoryId(memory.id)
-        memoryDao.delete(memory)
+        // 先读取附件路径，在事务内删除记忆（FK 级联删除附件行），提交后再清理磁盘文件。
+        // 文件删除失败只会留下孤立文件，不会出现「DB 还有记录但文件已丢失」的不一致。
+        val attachments = attachmentRepository.getByMemoryIdOnce(memory.id)
+        database.withTransaction {
+            memoryDao.delete(memory)
+        }
+        withContext(Dispatchers.IO) {
+            attachments.forEach { AttachmentStore.deleteFile(it.path) }
+        }
+        refreshWidgetSafely()
     }
 
     suspend fun deleteById(id: String) {
-        attachmentRepository.deleteByMemoryId(id)
-        memoryDao.deleteById(id)
+        val attachments = attachmentRepository.getByMemoryIdOnce(id)
+        database.withTransaction {
+            memoryDao.deleteById(id)
+        }
+        withContext(Dispatchers.IO) {
+            attachments.forEach { AttachmentStore.deleteFile(it.path) }
+        }
+        refreshWidgetSafely()
     }
 
-    fun search(keyword: String): Flow<List<MemoryEntity>> =
-        memoryDao.search(keyword)
+    private suspend fun refreshWidgetSafely() {
+        try {
+            widgetSnapshotPublisher.refresh()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
 
     suspend fun setPeople(memoryId: String, personIds: List<String>) {
         // 先删后插必须包在事务里，否则中途取消/崩溃会丢全部人物关联。

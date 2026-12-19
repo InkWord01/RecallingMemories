@@ -35,38 +35,40 @@ class SpeechService @Inject constructor(
         if (!isAvailable()) return false
 
         return try {
-            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
-                setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) {}
-                    override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() {
-                        _isRecording.value = false
-                    }
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+            speechRecognizer = recognizer
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
 
-                    override fun onError(error: Int) {
-                        _isRecording.value = false
-                    }
+                override fun onEndOfSpeech() {
+                    _isRecording.value = false
+                }
 
-                    override fun onResults(results: Bundle?) {
-                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        if (!matches.isNullOrEmpty()) {
-                            _transcript.value = matches[0]
-                        }
-                        _isRecording.value = false
-                    }
+                override fun onError(error: Int) {
+                    // 出错后释放识别器，避免底层资源泄漏。
+                    releaseRecognizer(recognizer)
+                }
 
-                    override fun onPartialResults(partialResults: Bundle?) {
-                        val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        if (!matches.isNullOrEmpty()) {
-                            _transcript.value = matches[0]
-                        }
+                override fun onResults(results: Bundle?) {
+                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    if (!matches.isNullOrEmpty()) {
+                        _transcript.value = matches[0]
                     }
+                    releaseRecognizer(recognizer)
+                }
 
-                    override fun onEvent(eventType: Int, params: Bundle?) {}
-                })
-            }
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    if (!matches.isNullOrEmpty()) {
+                        _transcript.value = matches[0]
+                    }
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
 
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -75,23 +77,31 @@ class SpeechService @Inject constructor(
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             }
 
-            speechRecognizer?.startListening(intent)
+            recognizer.startListening(intent)
             _isRecording.value = true
             _transcript.value = ""
             true
         } catch (e: Exception) {
             // 部分厂商 ROM 的 SpeechRecognizer 实现会抛异常，兜底返回失败而非崩溃。
-            runCatching { speechRecognizer?.destroy() }
-            speechRecognizer = null
-            _isRecording.value = false
+            releaseRecognizer(speechRecognizer)
             false
         }
     }
 
+    /** 仅当传入的识别器仍是当前实例时才清理，避免快速重启时误毁新实例。 */
+    private fun releaseRecognizer(recognizer: SpeechRecognizer?) {
+        if (speechRecognizer === recognizer) {
+            speechRecognizer = null
+        }
+        runCatching { recognizer?.destroy() }
+        _isRecording.value = false
+    }
+
     fun stop() {
-        speechRecognizer?.stopListening()
-        speechRecognizer?.destroy()
+        val current = speechRecognizer
         speechRecognizer = null
+        runCatching { current?.stopListening() }
+        runCatching { current?.destroy() }
         _isRecording.value = false
     }
 

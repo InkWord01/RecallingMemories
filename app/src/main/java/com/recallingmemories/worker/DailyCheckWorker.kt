@@ -8,9 +8,14 @@ import com.recallingmemories.data.repository.MemoryRepository
 import com.recallingmemories.domain.mapper.MemoryMapper
 import com.recallingmemories.domain.usecase.OnThisDayUseCase
 import com.recallingmemories.service.NotificationService
+import com.recallingmemories.service.WidgetSnapshotPublisher
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import java.time.Instant
+import java.time.Period
+import java.time.ZoneId
 
 @HiltWorker
 class DailyCheckWorker @AssistedInject constructor(
@@ -18,11 +23,19 @@ class DailyCheckWorker @AssistedInject constructor(
     @Assisted workerParams: WorkerParameters,
     private val memoryRepository: MemoryRepository,
     private val onThisDayUseCase: OnThisDayUseCase,
-    private val notificationService: NotificationService
+    private val notificationService: NotificationService,
+    private val widgetSnapshotPublisher: WidgetSnapshotPublisher
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
         return try {
+            // 先刷新桌面小组件快照（失败不影响通知主流程）。
+            try {
+                widgetSnapshotPublisher.refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
             checkOnThisDayMemories()
             Result.success()
         } catch (e: SecurityException) {
@@ -44,19 +57,24 @@ class DailyCheckWorker @AssistedInject constructor(
         if (matches.isNotEmpty()) {
             val latestMemory = matches.first()
             val yearsAgo = calculateYearsAgo(latestMemory.createdAt.time)
+            val body = if (yearsAgo > 0) {
+                "你在 $yearsAgo 年前的今天记录了一段回忆"
+            } else {
+                "你在今天记录了一段回忆"
+            }
 
             notificationService.showOnThisDayNotification(
                 memoryId = latestMemory.id.toString(),
                 title = "那年今日",
-                body = "你在 $yearsAgo 年前的今天记录了一段回忆"
+                body = body
             )
         }
     }
 
     private fun calculateYearsAgo(memoryTime: Long): Int {
-        val now = System.currentTimeMillis()
-        val diffMillis = now - memoryTime
-        val diffYears = diffMillis / (365.25 * 24 * 60 * 60 * 1000)
-        return diffYears.toInt()
+        val zone = ZoneId.systemDefault()
+        val memoryDate = Instant.ofEpochMilli(memoryTime).atZone(zone).toLocalDate()
+        val today = Instant.ofEpochMilli(System.currentTimeMillis()).atZone(zone).toLocalDate()
+        return Period.between(memoryDate, today).years.coerceAtLeast(0)
     }
 }

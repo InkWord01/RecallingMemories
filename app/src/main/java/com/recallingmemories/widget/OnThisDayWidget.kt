@@ -2,11 +2,13 @@ package com.recallingmemories.widget
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
-import androidx.glance.action.actionStartActivity
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.provideContent
@@ -37,11 +39,17 @@ class OnThisDayWidget : GlanceAppWidget() {
     private fun OnThisDayContent(context: Context) {
         val snapshotStore = WidgetSnapshotStore(context)
         val memories = snapshotStore.getSnapshot()
+        val openIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("recallingmemories://on-this-day"),
+            context,
+            MainActivity::class.java
+        )
 
         Box(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .clickable(actionStartActivity<MainActivity>())
+                .clickable(actionStartActivity(openIntent))
                 .padding(16)
         ) {
             Column(

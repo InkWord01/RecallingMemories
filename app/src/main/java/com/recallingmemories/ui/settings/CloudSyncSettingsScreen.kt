@@ -102,11 +102,7 @@ fun CloudSyncSettingsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "⏳",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    text = "云同步功能正在开发中，当前开启仅保存偏好设置，暂不会实际上传数据。请以本地备份为准。",
+                    text = "云同步功能尚未上线，当前页面仅在本机保存偏好设置，不会实际上传任何记忆或附件。数据安全请以应用内本地备份为准。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -116,7 +112,7 @@ fun CloudSyncSettingsScreen(
             SectionHeader(title = "同步状态")
             SettingToggleItem(
                 title = "启用云同步",
-                subtitle = "开启后自动同步记忆到云端",
+                subtitle = "保存同步偏好（功能未上线，不会上传数据）",
                 checked = syncEnabled,
                 onCheckedChange = {
                     syncEnabled = it
@@ -133,7 +129,7 @@ fun CloudSyncSettingsScreen(
             SectionHeader(title = "同步选项")
             SettingToggleItem(
                 title = "包含媒体文件",
-                subtitle = "同步照片、视频等媒体文件（消耗更多流量）",
+                subtitle = "保存同步选项偏好（当前不会上传媒体）",
                 checked = includeMedia,
                 onCheckedChange = {
                     includeMedia = it
@@ -211,7 +207,7 @@ fun CloudSyncSettingsScreen(
                     Text(text = "从备份恢复", style = MaterialTheme.typography.bodyLarge)
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "选择备份 zip 恢复，将覆盖当前数据并重启应用",
+                        text = "选择备份 zip 恢复，将覆盖当前数据并退出应用",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -232,7 +228,7 @@ fun CloudSyncSettingsScreen(
             // 隐私说明 Section
             SectionHeader(title = "隐私说明")
             Text(
-                text = "您的数据将加密存储在安全的云服务器上。我们不会将您的数据用于广告或其他商业用途。您可以随时撤销同步授权并删除云端数据。",
+                text = "当前云同步功能尚未上线，您的记忆与附件不会上传到任何云服务器。这里的开关仅保存在本机，作为未来功能的偏好记录。应用已关闭系统自动云备份，请使用应用内本地备份保存数据。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
@@ -259,7 +255,7 @@ fun CloudSyncSettingsScreen(
             onDismissRequest = { showRevokeDialog = false },
             title = { Text("撤销授权") },
             text = {
-                Text("撤销授权后，云端数据将被删除，且同步功能将被关闭。此操作不可逆。")
+                Text("撤销授权将关闭云同步开关并清除本机的同步授权记录，不会影响您的本地记忆。")
             },
             confirmButton = {
                 TextButton(
@@ -289,13 +285,13 @@ fun CloudSyncSettingsScreen(
                     pendingRestoreUri = null
                 },
                 title = { Text("从备份恢复") },
-                text = { Text("恢复将覆盖当前所有记忆与附件，且应用会立即重启以应用备份。确定继续吗？") },
+                text = { Text("恢复将覆盖当前所有记忆与附件。备份验证通过后应用会退出，请重新打开应用以完成数据替换。确定继续吗？") },
                 confirmButton = {
                     TextButton(onClick = {
                         showRestoreConfirm = false
                         viewModel.restoreBackup(uri) { ok ->
                             if (ok) {
-                                // 重启应用以触发 App.onCreate 中的待恢复替换。
+                                // 待恢复标记已同步落盘；退出进程，用户重新打开后由 App 启动阶段替换数据。
                                 android.os.Process.killProcess(android.os.Process.myPid())
                             } else {
                                 toastMsg = "恢复失败，请检查备份文件"
@@ -303,7 +299,7 @@ fun CloudSyncSettingsScreen(
                             }
                         }
                     }) {
-                        Text("恢复并重启", color = MaterialTheme.colorScheme.error)
+                        Text("恢复并退出", color = MaterialTheme.colorScheme.error)
                     }
                 },
                 dismissButton = {

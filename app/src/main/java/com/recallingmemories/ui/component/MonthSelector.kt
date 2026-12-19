@@ -1,8 +1,8 @@
 package com.recallingmemories.ui.component
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -11,10 +11,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,7 +31,9 @@ fun MonthSelector(
     onNextMonth: () -> Unit,
     modifier: Modifier = Modifier,
     // 是否允许向后翻月（默认仅禁止翻到当前月之后，避免查看"未来的空白月"）
-    canGoNext: Boolean = true
+    canGoNext: Boolean = true,
+    // 非当前月时提供一键回到本月，避免连续点击右箭头。
+    onGoCurrent: (() -> Unit)? = null
 ) {
     Row(
         modifier = modifier,
@@ -40,18 +42,19 @@ fun MonthSelector(
     ) {
         Surface(
             onClick = onPreviousMonth,
+            modifier = Modifier.size(48.dp),
             shape = RoundedCornerShape(AppRadius.navBar),
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
         ) {
             Box(
-                modifier = Modifier.size(34.dp),
+                modifier = Modifier.size(48.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.ChevronLeft,
                     contentDescription = "上个月",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(12.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
@@ -61,11 +64,13 @@ fun MonthSelector(
             fontSize = 17.sp,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 20.dp)
+            modifier = Modifier.padding(horizontal = 14.dp)
         )
 
         Surface(
             onClick = { if (canGoNext) onNextMonth() },
+            enabled = canGoNext,
+            modifier = Modifier.size(48.dp),
             shape = RoundedCornerShape(AppRadius.navBar),
             color = if (canGoNext) {
                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
@@ -74,14 +79,28 @@ fun MonthSelector(
             }
         ) {
             Box(
-                modifier = Modifier.size(34.dp),
+                modifier = Modifier.size(48.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.ChevronRight,
                     contentDescription = "下个月",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (canGoNext) 1f else 0.35f),
-                    modifier = Modifier.size(12.dp)
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        if (onGoCurrent != null) {
+            TextButton(
+                onClick = onGoCurrent,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+            ) {
+                Text(
+                    text = "回到本月",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Medium
                 )
             }
         }

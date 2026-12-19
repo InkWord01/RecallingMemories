@@ -8,6 +8,8 @@ import android.os.Build
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -19,52 +21,57 @@ object ShareSheetHelper {
     /** 缓存子目录，与 file_paths.xml 中 cache-path 声明一致 */
     private const val SHARE_DIR = "share_cards"
 
-    fun shareImage(
+    suspend fun shareImage(
         context: Context,
         imageData: ByteArray,
         title: String = "分享到",
         fileName: String = "recalling_memory.jpg"
-    ): Boolean {
-        if (imageData.isEmpty()) return false
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (imageData.isEmpty()) return@withContext false
+        try {
+            val shareDir = File(context.cacheDir, SHARE_DIR).apply { mkdirs() }
+            val file = File(shareDir, fileName)
+            file.writeBytes(imageData)
 
-        val shareDir = File(context.cacheDir, SHARE_DIR).apply { mkdirs() }
-        val file = File(shareDir, fileName)
-        file.writeBytes(imageData)
+            val uri: Uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file
+            )
 
-        val uri: Uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            file
-        )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/jpeg"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
 
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "image/jpeg"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val chooser = Intent.createChooser(intent, title).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            withContext(Dispatchers.Main) {
+                context.startActivity(chooser)
+            }
+            true
+        } catch (e: Exception) {
+            false
         }
-
-        val chooser = Intent.createChooser(intent, title).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(chooser)
-        return true
     }
 
     /**
      * 真正把卡片保存到系统相册（MediaStore），而不是只弹系统分享面板。
-     * API 29+ 用 MediaStore RELATIVE_PATH 写入 Pictures/拾忆分享；低版本回退到
-     * 公共 Pictures 目录直接写文件并扫描入库。
+     * API 29+ 用 MediaStore RELATIVE_PATH 写入 Pictures/拾忆分享；低版本需调用方先取得
+     * WRITE_EXTERNAL_STORAGE 权限后写入公共 Pictures 目录并触发媒体扫描。
      *
      * @return 是否保存成功。
      */
-    fun saveToGallery(
+    suspend fun saveToGallery(
         context: Context,
         imageData: ByteArray,
         fileName: String = "recalling_memory_${System.currentTimeMillis()}.jpg"
-    ): Boolean {
-        if (imageData.isEmpty()) return false
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (imageData.isEmpty()) return@withContext false
 
-        return try {
+        try {
             val resolver = context.contentResolver
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
@@ -81,12 +88,12 @@ object ShareSheetHelper {
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI
             }
 
-            val uri = resolver.insert(collection, values) ?: return false
+            val uri = resolver.insert(collection, values) ?: return@withContext false
             // 输出流为 null 时必须删除空条目并返回失败，否则会留下 0 字节的相册条目并误报成功。
             val outputStream = resolver.openOutputStream(uri)
             if (outputStream == null) {
                 resolver.delete(uri, null, null)
-                return false
+                return@withContext false
             }
             outputStream.use { it.write(imageData) }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

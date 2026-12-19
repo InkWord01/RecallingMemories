@@ -1,8 +1,10 @@
 package com.recallingmemories.ui.record
 
+import android.content.ClipboardManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -41,14 +44,20 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -70,10 +79,12 @@ import com.recallingmemories.ui.component.EmojiPickerBottomSheet
 import com.recallingmemories.ui.component.MoodSlider
 import com.recallingmemories.ui.component.PermissionHandler
 import com.recallingmemories.ui.component.PermissionType
+import com.recallingmemories.ui.component.recappBackground
 import com.recallingmemories.ui.component.RecordHeader
 import com.recallingmemories.ui.component.ThumbnailGrid
 import com.recallingmemories.ui.theme.AppRadius
 import com.recallingmemories.ui.theme.AppSpacing
+import kotlinx.coroutines.launch
 import java.util.Date
 import java.util.UUID
 
@@ -83,6 +94,8 @@ fun RecordScreen(
     onNavigateToTimeline: () -> Unit = {},
     onNavigateToSearch: () -> Unit = {},
     onShareMemory: (String) -> Unit = {},
+    autoLocateSignal: Int = 0,
+    onAutoLocateHandled: () -> Unit = {},
     viewModel: RecordViewModel = hiltViewModel()
 ) {
     val draftText by viewModel.draftText
@@ -95,35 +108,30 @@ fun RecordScreen(
     val attachments = viewModel.attachments
     val availablePeople = viewModel.availablePeople
     val tags = viewModel.tags
+    val isLocationLoading by viewModel.isLocationLoading
+    val isSaving by viewModel.isSaving
 
     val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     var showPeoplePicker by rememberSaveable { mutableStateOf(false) }
     var showAddTagSheet by rememberSaveable { mutableStateOf(false) }
     var showEmojiPicker by rememberSaveable { mutableStateOf(false) }
     var showMoreMenu by rememberSaveable { mutableStateOf(false) }
-    var pendingPhotoAction by rememberSaveable { mutableStateOf(false) }
+    var showClearConfirm by rememberSaveable { mutableStateOf(false) }
     var pendingAudioAction by rememberSaveable { mutableStateOf(false) }
     // 语音聆听弹窗：权限授予后打开，识别完成/取消后关闭。
     var showSpeechDialog by rememberSaveable { mutableStateOf(false) }
 
+    // 一次多选照片，减少选完一张再次点「照片」的重复操作。
     val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri ->
-        uri?.let { viewModel.addAttachmentFromUri(it, context) }
-    }
-
-    if (pendingPhotoAction) {
-        PermissionHandler(
-            permissions = listOf(
-                PermissionType.READ_MEDIA_IMAGES,
-                PermissionType.READ_MEDIA_VIDEO
-            ),
-            onAllGranted = {
-                pendingPhotoAction = false
-                photoPickerLauncher.launch("image/*")
-            },
-            onDenied = { pendingPhotoAction = false }
-        )
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.addAttachmentsFromUris(uris, context) { message ->
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     if (pendingAudioAction) {
@@ -150,39 +158,72 @@ fun RecordScreen(
 
     val canSave = draftText.isNotBlank() || attachments.isNotEmpty()
     val charCount = draftText.length
+    val anchorName = spacetimeAnchor?.locationName
+    val locationHint = when {
+        isLocationLoading -> "定位中…"
+        !anchorName.isNullOrBlank() -> anchorName
+        spacetimeAnchor?.coordinate != null -> "已标记当前位置"
+        else -> "标记地点"
+    }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
-        RecordHeader(
-            onSearchClick = onNavigateToSearch,
-            onMoreClick = { showMoreMenu = true },
-            moreContent = {
-                DropdownMenu(
-                    expanded = showMoreMenu,
-                    onDismissRequest = { showMoreMenu = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("存为草稿") },
-                        onClick = {
-                            showMoreMenu = false
-                            viewModel.saveDraft()
-                            Toast.makeText(context, "已存为草稿", Toast.LENGTH_SHORT).show()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("清空内容") },
-                        onClick = {
-                            showMoreMenu = false
-                            viewModel.clearDraft()
-                            Toast.makeText(context, "已清空", Toast.LENGTH_SHORT).show()
-                        }
-                    )
+    // 从地图空状态“去记录第一条足迹/自动定位”进入时，自动触发一次定位。
+    LaunchedEffect(autoLocateSignal) {
+        if (autoLocateSignal > 0) {
+            if (!viewModel.isLocationLoading.value) {
+                viewModel.captureSpacetimeAnchor { loc ->
+                    val message = if (loc != null) "已自动定位：$loc" else "未获取到位置，可稍后手动重试"
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 }
             }
-        )
+            onAutoLocateHandled()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .recappBackground()
+        ) {
+            RecordHeader(
+                onSearchClick = onNavigateToSearch,
+                onMoreClick = { showMoreMenu = true },
+                moreContent = {
+                    DropdownMenu(
+                        expanded = showMoreMenu,
+                        onDismissRequest = { showMoreMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("粘贴剪贴板") },
+                            onClick = {
+                                showMoreMenu = false
+                                val text = runCatching {
+                                    val clipboard = context.getSystemService(ClipboardManager::class.java)
+                                    clipboard?.primaryClip
+                                        ?.takeIf { it.itemCount > 0 }
+                                        ?.getItemAt(0)
+                                        ?.coerceToText(context)
+                                        ?.toString()
+                                        ?.trim()
+                                }.getOrNull().orEmpty()
+                                if (text.isBlank()) {
+                                    Toast.makeText(context, "剪贴板为空", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    viewModel.appendToDraft(text)
+                                    Toast.makeText(context, "已粘贴剪贴板内容", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("清空内容") },
+                            onClick = {
+                                showMoreMenu = false
+                                showClearConfirm = true
+                            }
+                        )
+                    }
+                }
+            )
 
         Column(
             modifier = Modifier
@@ -251,7 +292,7 @@ fun RecordScreen(
                     color = if (charCount > 450) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     listOf(
                         "B" to "**",
                         "I" to "*",
@@ -259,27 +300,31 @@ fun RecordScreen(
                     ).forEach { (tool, marker) ->
                         Surface(
                             onClick = { viewModel.appendToText(marker) },
-                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.size(44.dp),
+                            shape = RoundedCornerShape(12.dp),
                             color = Color.Transparent
                         ) {
-                            Text(
-                                text = tool,
-                                modifier = Modifier.padding(8.dp),
-                                fontSize = 14.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = tool,
+                                    fontSize = 14.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                )
+                            }
                         }
                     }
                     Surface(
                         onClick = { showEmojiPicker = true },
-                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.size(44.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = Color.Transparent
                     ) {
-                        Text(
-                            text = "😀",
-                            modifier = Modifier.padding(8.dp),
-                            fontSize = 14.sp
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "😀",
+                                fontSize = 14.sp
+                            )
+                        }
                     }
                 }
             }
@@ -358,6 +403,7 @@ fun RecordScreen(
                     Surface(
                         onClick = { viewModel.toggleMood(mood) },
                         shape = RoundedCornerShape(AppRadius.chip),
+                        border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
                         color = if (selected) {
                             MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
                         } else {
@@ -370,7 +416,7 @@ fun RecordScreen(
                             text = mood,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                         )
                     }
                 }
@@ -392,27 +438,28 @@ fun RecordScreen(
                     AttachmentOptionCard(
                         icon = Icons.Default.AddPhotoAlternate,
                         title = "照片",
-                        hint = "记录画面",
+                        hint = "可一次多选",
                         iconBackgroundColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f),
                         iconTint = MaterialTheme.colorScheme.tertiary,
-                        onClick = { pendingPhotoAction = true },
+                        onClick = { photoPickerLauncher.launch("image/*") },
                         modifier = Modifier.weight(1f)
                     )
                     AttachmentOptionCard(
                         icon = Icons.Default.LocationOn,
                         title = "位置",
-                        hint = "标记地点",
+                        hint = locationHint,
                         iconBackgroundColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f),
                         iconTint = MaterialTheme.colorScheme.secondary,
+                        enabled = !isLocationLoading,
                         onClick = {
-                            // 点击后给出反馈：正在获取 -> 成功显示地点 / 失败提示。
-                            Toast.makeText(context, "正在获取位置...", Toast.LENGTH_SHORT).show()
                             viewModel.captureSpacetimeAnchor { loc ->
-                                Toast.makeText(
-                                    context,
-                                    if (loc != null) "已标记位置：$loc" else "未获取到位置，仅记录当前时间",
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                val existingName = viewModel.spacetimeAnchor.value?.locationName
+                                val message = when {
+                                    loc != null -> "已标记位置：$loc"
+                                    !existingName.isNullOrBlank() -> "未获取到新位置，已保留原地点"
+                                    else -> "未获取到位置，仅保留当前时间"
+                                }
+                                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                             }
                         },
                         modifier = Modifier.weight(1f)
@@ -494,9 +541,25 @@ fun RecordScreen(
             // 保存按钮
             Button(
                 onClick = {
-                    viewModel.save { Toast.makeText(context, "已保存", Toast.LENGTH_SHORT).show() }
+                    viewModel.save(
+                        onSaved = {
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                val result = snackbarHostState.showSnackbar(
+                                    message = "已保存到时光",
+                                    actionLabel = "查看",
+                                    withDismissAction = true,
+                                    duration = SnackbarDuration.Short
+                                )
+                                if (result == SnackbarResult.ActionPerformed) {
+                                    onNavigateToTimeline()
+                                }
+                            }
+                        },
+                        onError = { message -> Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
+                    )
                 },
-                enabled = canSave,
+                enabled = canSave && !isSaving,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
@@ -506,12 +569,26 @@ fun RecordScreen(
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 )
             ) {
-                Text(
-                    text = "保存此刻",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 2.sp
-                )
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "保存中…",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                } else {
+                    Text(
+                        text = "保存此刻",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 2.sp
+                    )
+                }
             }
 
             // 次要操作
@@ -528,22 +605,25 @@ fun RecordScreen(
                 }) {
                     Text("存草稿", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Spacer(modifier = Modifier.width(24.dp))
-                TextButton(onClick = {
-                    viewModel.clearDraft()
-                }) {
+                Spacer(modifier = Modifier.width(20.dp))
+                TextButton(onClick = { showClearConfirm = true }) {
                     Text("重写", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Spacer(modifier = Modifier.width(24.dp))
+                Spacer(modifier = Modifier.width(20.dp))
                 TextButton(
+                    enabled = !isSaving,
                     onClick = {
                         if (!canSave) {
                             Toast.makeText(context, "请先写下内容再分享", Toast.LENGTH_SHORT).show()
                         } else {
-                            viewModel.save { memoryId ->
-                                Toast.makeText(context, "已保存，正在生成分享卡片", Toast.LENGTH_SHORT).show()
-                                onShareMemory(memoryId)
-                            }
+                            viewModel.save(
+                                onSaved = { memoryId ->
+                                    onShareMemory(memoryId)
+                                },
+                                onError = { message ->
+                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                }
+                            )
                         }
                     }
                 ) {
@@ -553,6 +633,41 @@ fun RecordScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
         }
+    }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        )
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = { Text("清空当前内容？") },
+            text = { Text("已输入的文本、标签、心情和未保存的附件都会被清除，且无法恢复。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearConfirm = false
+                        viewModel.clearDraft()
+                        Toast.makeText(context, "已清空", Toast.LENGTH_SHORT).show()
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) {
+                    Text("清空")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) {
+                    Text("取消")
+                }
+            }
+        )
     }
 
     if (showAddTagSheet) {
@@ -580,9 +695,12 @@ fun RecordScreen(
     }
 
     if (showSpeechDialog) {
-        // 识别完成（isRecording 变 false）且无文本时自动关闭；有文本则留在弹窗等用户确认插入。
-        if (!isRecording && speechTranscript.isBlank()) {
-            showSpeechDialog = false
+        // 识别完成或出错（isRecording 变 false）且无文本时自动关闭并释放识别器。
+        LaunchedEffect(showSpeechDialog, isRecording, speechTranscript) {
+            if (showSpeechDialog && !isRecording && speechTranscript.isBlank()) {
+                viewModel.stopListening()
+                showSpeechDialog = false
+            }
         }
         SpeechListeningDialog(
             transcript = speechTranscript,

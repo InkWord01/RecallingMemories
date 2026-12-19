@@ -9,6 +9,9 @@ interface AttachmentDao {
     @Query("SELECT * FROM attachments WHERE memoryId = :memoryId ORDER BY createdAt ASC")
     fun getByMemoryId(memoryId: String): Flow<List<AttachmentEntity>>
 
+    @Query("SELECT * FROM attachments WHERE memoryId = :memoryId ORDER BY createdAt ASC")
+    suspend fun getByMemoryIdOnce(memoryId: String): List<AttachmentEntity>
+
     @Query("SELECT * FROM attachments WHERE id = :id")
     suspend fun getById(id: String): AttachmentEntity?
 

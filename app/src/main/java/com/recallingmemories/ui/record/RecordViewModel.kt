@@ -1,5 +1,7 @@
 package com.recallingmemories.ui.record
 
+import android.content.Context
+import android.net.Uri
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -16,12 +18,20 @@ import com.recallingmemories.service.DraftService
 import com.recallingmemories.service.LocationService
 import com.recallingmemories.service.SpeechService
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Date
+import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @HiltViewModel
 class RecordViewModel @Inject constructor(
@@ -40,20 +50,34 @@ class RecordViewModel @Inject constructor(
     val attachments = mutableStateListOf<AttachmentEntity>()
     val availablePeople = mutableStateListOf<PersonEntity>()
     val tags = mutableStateListOf<String>()
+    val isSaving = mutableStateOf(false)
+    val isLocationLoading = mutableStateOf(false)
 
     // 语音聆听状态来自 SpeechService（StateFlow），UI 用 collectAsState 读取。
     val isRecording: StateFlow<Boolean> get() = speechService.isRecording
     val speechTranscript: StateFlow<String> get() = speechService.transcript
 
-    /** 保存防抖：避免连点导致并发插入多条记忆。 */
-    @Volatile
-    private var isSaving = false
+    /** 用户是否主动修改过时间；自动捕获的当前时间不视为有效草稿内容。 */
+    private var anchorEdited = false
+
+    /** 草稿落盘防抖任务，避免每次输入都同步写 SharedPreferences。 */
+    private var draftSaveJob: Job? = null
 
     val moodOptions = listOf("💡顿悟", "🔥激动", "😌平静", "🌙怅然", "🌿温柔")
+
+    /** 预设心情与指数映射：点选预设一次同时更新标签与滑杆，避免两套状态割裂。 */
+    private val moodPresetScores = mapOf(
+        "💡顿悟" to 85f,
+        "🔥激动" to 92f,
+        "😌平静" to 50f,
+        "🌙怅然" to 28f,
+        "🌿温柔" to 72f
+    )
 
     companion object {
         /** 记录文本上限（与 RecordScreen 计数器 500 一致）。 */
         const val MAX_TEXT_LENGTH = 500
+        private const val DRAFT_DEBOUNCE_MS = 300L
     }
 
     init {
@@ -61,8 +85,6 @@ class RecordViewModel @Inject constructor(
         restoreDraft()
         loadPeople()
         // 仅当草稿未带时空锚点时，才在首次创建 VM 时捕获一次当前时间/位置。
-        // 原来在 RecordScreen 的 LaunchedEffect(Unit) 里调用，每次切回记录 tab 都会重跑、
-        // 覆盖用户手动改过的时间/位置。
         if (spacetimeAnchor.value == null) {
             captureSpacetimeAnchor()
         }
@@ -89,6 +111,7 @@ class RecordViewModel @Inject constructor(
 
         selectedMood.value = state.mood
         moodScore.floatValue = state.moodScore
+        anchorEdited = state.anchorEdited
 
         spacetimeAnchor.value = state.anchorTimestamp?.let { ts ->
             SpacetimeAnchor(
@@ -129,23 +152,48 @@ class RecordViewModel @Inject constructor(
         }
     }
 
-    fun addAttachmentFromUri(uri: android.net.Uri, context: android.content.Context) {
+    fun addAttachmentFromUri(
+        uri: Uri,
+        context: Context,
+        onError: (String) -> Unit = {}
+    ) {
+        addAttachmentsFromUris(listOf(uri), context, onError)
+    }
+
+    /** 一次处理多张选中图片：按顺序落盘，全部完成后统一刷新列表，减少多次选图与重复点击。 */
+    fun addAttachmentsFromUris(
+        uris: List<Uri>,
+        context: Context,
+        onError: (String) -> Unit = {}
+    ) {
+        if (uris.isEmpty()) return
         viewModelScope.launch {
-            try {
-                val attachment = AttachmentStore.saveFromUri(context, uri)
-                attachment?.let {
-                    attachments.add(it)
-                    persistDraft()
+            val added = mutableListOf<AttachmentEntity>()
+            var failedCount = 0
+            withContext(Dispatchers.IO) {
+                uris.forEach { uri ->
+                    val attachment = runCatching { AttachmentStore.saveFromUri(context, uri) }.getOrNull()
+                    if (attachment != null) added.add(attachment) else failedCount++
                 }
-            } catch (e: Exception) {
-                // Handle error
+            }
+            if (added.isNotEmpty()) {
+                attachments.addAll(added)
+                persistDraft()
+            }
+            if (failedCount > 0) {
+                onError("有 $failedCount 个附件添加失败，请检查文件是否可读取或体积是否过大")
             }
         }
     }
 
     fun removeAttachment(attachment: AttachmentEntity) {
-        attachments.remove(attachment)
-        persistDraft()
+        if (attachments.remove(attachment)) {
+            // 未保存草稿的附件文件同步清理，避免移除后残留孤立文件。
+            viewModelScope.launch {
+                withContext(Dispatchers.IO) { AttachmentStore.deleteFile(attachment.path) }
+            }
+            persistDraft()
+        }
     }
 
     fun addTag(tag: String) {
@@ -166,9 +214,9 @@ class RecordViewModel @Inject constructor(
         persistDraft()
     }
 
-    /** 显式保存草稿（「存草稿」按钮）。 */
+    /** 显式保存草稿（「存草稿」按钮）：立即落盘，不等防抖。 */
     fun saveDraft() {
-        persistDraft()
+        persistDraft(immediate = true)
     }
 
     /**
@@ -193,6 +241,12 @@ class RecordViewModel @Inject constructor(
         super.onCleared()
         // 避免 SpeechRecognizer 泄漏：VM 销毁时停止聆听。
         speechService.stop()
+        // 页面销毁时兜底刷新尚未落盘的草稿，避免防抖窗口内丢失输入。
+        draftSaveJob?.cancel()
+        runCatching {
+            val state = buildDraftState()
+            if (state.isEmpty) draftService.clear() else draftService.save(state)
+        }
     }
 
     /** 在当前文本末尾追加内容（表情/语音转写/markdown 标记等）。 */
@@ -203,16 +257,28 @@ class RecordViewModel @Inject constructor(
     }
 
     fun clearDraft() {
+        val oldAttachments = attachments.toList()
+        draftSaveJob?.cancel()
         draftText.value = ""
         attachments.clear()
         tags.clear()
         selectedMood.value = null
         moodScore.floatValue = 50f
+        selectedPeople.clear()
+        pendingPersonIds = emptyList()
         spacetimeAnchor.value = null
-        draftService.clear()
+        anchorEdited = false
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                oldAttachments.forEach { AttachmentStore.deleteFile(it.path) }
+                draftService.clear()
+            }
+            captureSpacetimeAnchor()
+        }
     }
 
     fun updateTimestamp(timestamp: Long) {
+        anchorEdited = true
         val currentAnchor = spacetimeAnchor.value
         spacetimeAnchor.value = currentAnchor?.copy(timestamp = Date(timestamp))
             ?: SpacetimeAnchor(timestamp = Date(timestamp))
@@ -227,27 +293,46 @@ class RecordViewModel @Inject constructor(
 
     /**
      * 捕获当前时间/位置作为时空锚点。
-     * @param onResult 定位完成后回调，返回最终 locationName（获取失败/无权限为 null），
-     *                 供 UI 给出"位置：xxx"或"未获取到位置"的反馈（原实现点击位置卡片无任何反馈）。
+     * @param onResult 定位完成后回调，返回最终地点展示文案（获取失败/无权限为 null），
+     *                 供 UI 给出"位置：xxx"或"未获取到位置"的反馈。
      */
     fun captureSpacetimeAnchor(onResult: ((String?) -> Unit)? = null) {
+        if (isLocationLoading.value) {
+            onResult?.invoke(spacetimeAnchor.value?.locationName)
+            return
+        }
+        isLocationLoading.value = true
         viewModelScope.launch {
-            val anchor = SpacetimeAnchor(timestamp = Date())
-            spacetimeAnchor.value = anchor
+            val existingAnchor = spacetimeAnchor.value
+            // 用户手动改过时间时，重新定位只更新地点，不覆盖用户选好的时间。
+            val keepEditedTime = anchorEdited && existingAnchor != null
+            val anchor = if (keepEditedTime) {
+                existingAnchor!!
+            } else {
+                SpacetimeAnchor(timestamp = Date()).also {
+                    anchorEdited = false
+                    spacetimeAnchor.value = it
+                }
+            }
 
             var resolvedName: String? = null
             try {
                 val location = locationService.requestCurrentLocation()
                 location?.let {
-                    val poi = locationService.reverseGeocode(it)
-                    resolvedName = poi
+                    val displayName = it.name?.takeIf { name -> name.isNotBlank() }
+                        ?: String.format(Locale.CHINA, "%.5f, %.5f", it.latitude, it.longitude)
+                    resolvedName = displayName
                     spacetimeAnchor.value = anchor.copy(
                         coordinate = Pair(it.latitude, it.longitude),
-                        locationName = poi
+                        locationName = it.name?.takeIf { name -> name.isNotBlank() }
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                // Silent fail - location is optional
+                // 定位失败不影响已有时间与地点。
+            } finally {
+                isLocationLoading.value = false
             }
             persistDraft()
             onResult?.invoke(resolvedName)
@@ -255,12 +340,24 @@ class RecordViewModel @Inject constructor(
     }
 
     fun toggleMood(mood: String) {
-        selectedMood.value = if (selectedMood.value == mood) null else mood
+        if (selectedMood.value == mood) {
+            // 再点一次取消预设，保留当前指数由滑杆继续细调。
+            selectedMood.value = null
+        } else {
+            selectedMood.value = mood
+            moodPresetScores[mood]?.let { moodScore.floatValue = it }
+        }
         persistDraft()
     }
 
     fun updateMoodScore(score: Float) {
-        moodScore.floatValue = score
+        val rounded = score.coerceIn(0f, 100f).roundToInt().toFloat()
+        moodScore.floatValue = rounded
+        // 滑杆靠近某个预设区间时自动高亮对应预设，保证两套控件状态一致。
+        selectedMood.value = moodPresetScores.entries
+            .minByOrNull { abs(it.value - rounded) }
+            ?.takeIf { abs(it.value - rounded) <= 6f }
+            ?.key
         persistDraft()
     }
 
@@ -269,10 +366,9 @@ class RecordViewModel @Inject constructor(
         persistDraft()
     }
 
-    /** 把当前所有草稿状态序列化落盘。 */
-    private fun persistDraft() {
+    private fun buildDraftState(): DraftService.DraftState {
         val anchor = spacetimeAnchor.value
-        val state = DraftService.DraftState(
+        return DraftService.DraftState(
             text = draftText.value,
             attachments = attachments.toList(),
             tags = tags.toList(),
@@ -282,65 +378,98 @@ class RecordViewModel @Inject constructor(
             anchorTimestamp = anchor?.timestamp?.time,
             anchorLocationName = anchor?.locationName,
             anchorLatitude = anchor?.coordinate?.first,
-            anchorLongitude = anchor?.coordinate?.second
+            anchorLongitude = anchor?.coordinate?.second,
+            anchorEdited = anchorEdited
         )
-        if (state.isEmpty) {
-            draftService.clear()
-        } else {
-            draftService.save(state)
+    }
+
+    /** 把当前草稿状态序列化落盘；默认 300ms 防抖并在 IO 线程写入。 */
+    private fun persistDraft(immediate: Boolean = false) {
+        val state = buildDraftState()
+        draftSaveJob?.cancel()
+        draftSaveJob = viewModelScope.launch {
+            if (!immediate) delay(DRAFT_DEBOUNCE_MS)
+            withContext(Dispatchers.IO) {
+                if (state.isEmpty) draftService.clear() else draftService.save(state)
+            }
         }
     }
 
-    fun save(onSaved: (String) -> Unit = {}) {
-        if (draftText.value.isBlank() && attachments.isEmpty()) return
+    fun save(
+        onSaved: (String) -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
+        if (draftText.value.isBlank() && attachments.isEmpty()) {
+            onError("请先写下内容或添加附件")
+            return
+        }
         // 防止连点「保存/分享」并发插入多条（每次新 UUID）。
-        if (isSaving) return
-        isSaving = true
+        if (isSaving.value) return
+        isSaving.value = true
+
+        // 点击保存时做快照，避免保存过程中继续编辑导致内容错乱。
+        val textSnapshot = draftText.value
+        val attachmentsSnapshot = attachments.toList()
+        val tagsSnapshot = tags.toList()
+        val personIdsSnapshot = selectedPeople.map { it.id }
+        val moodSnapshot = selectedMood.value
+        val scoreSnapshot = moodScore.floatValue
+        val anchorSnapshot = spacetimeAnchor.value
 
         viewModelScope.launch {
-            val score = moodScore.floatValue
-            val derivedMoodTag = selectedMood.value ?: when {
-                score < 20 -> "低落"
-                score < 40 -> "忧郁"
-                score < 60 -> "平静"
-                score < 80 -> "舒畅"
-                else -> "愉悦"
+            try {
+                val derivedMoodTag = moodSnapshot ?: when {
+                    scoreSnapshot < 20 -> "低落"
+                    scoreSnapshot < 40 -> "忧郁"
+                    scoreSnapshot < 60 -> "平静"
+                    scoreSnapshot < 80 -> "舒畅"
+                    else -> "愉悦"
+                }
+
+                val memoryId = UUID.randomUUID()
+                val memory = Memory(
+                    id = memoryId,
+                    text = textSnapshot,
+                    createdAt = Date(anchorSnapshot?.timestamp?.time ?: System.currentTimeMillis()),
+                    locationName = anchorSnapshot?.locationName,
+                    latitude = anchorSnapshot?.coordinate?.first,
+                    longitude = anchorSnapshot?.coordinate?.second,
+                    weatherIcon = anchorSnapshot?.weatherIcon,
+                    moodTag = derivedMoodTag,
+                    tags = tagsSnapshot
+                )
+
+                // 统一走 SaveMemoryUseCase，在单次事务内写入记忆/附件/人物关联。
+                val result = saveMemoryUseCase(
+                    memory = memory,
+                    attachmentEntities = attachmentsSnapshot,
+                    personIds = personIdsSnapshot
+                )
+
+                if (result.isSuccess) {
+                    draftSaveJob?.cancel()
+                    draftText.value = ""
+                    selectedPeople.clear()
+                    selectedMood.value = null
+                    moodScore.floatValue = 50f
+                    attachments.clear()
+                    tags.clear()
+                    anchorEdited = false
+                    withContext(Dispatchers.IO) { draftService.clear() }
+                    captureSpacetimeAnchor()
+                    onSaved(memoryId.toString())
+                } else {
+                    val reason = result.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
+                    onError(if (reason != null) "保存失败：$reason" else "保存失败，请重试")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val reason = e.message?.takeIf { it.isNotBlank() }
+                onError(if (reason != null) "保存失败：$reason" else "保存失败，请重试")
+            } finally {
+                isSaving.value = false
             }
-
-            val memoryId = UUID.randomUUID()
-            val memory = Memory(
-                id = memoryId,
-                text = draftText.value,
-                createdAt = Date(spacetimeAnchor.value?.timestamp?.time ?: System.currentTimeMillis()),
-                locationName = spacetimeAnchor.value?.locationName,
-                latitude = spacetimeAnchor.value?.coordinate?.first,
-                longitude = spacetimeAnchor.value?.coordinate?.second,
-                weatherIcon = spacetimeAnchor.value?.weatherIcon,
-                moodTag = derivedMoodTag,
-                tags = tags.toList()
-            )
-
-            // 统一走 SaveMemoryUseCase，在单次事务内写入记忆/附件/人物关联。
-            val personIds = selectedPeople.map { it.id }
-            val result = saveMemoryUseCase(
-                memory = memory,
-                attachmentEntities = attachments.toList(),
-                personIds = personIds
-            )
-
-            if (result.isSuccess) {
-                // Reset form
-                draftText.value = ""
-                draftService.clear()
-                selectedPeople.clear()
-                selectedMood.value = null
-                moodScore.floatValue = 50f
-                attachments.clear()
-                tags.clear()
-                captureSpacetimeAnchor()
-                onSaved(memoryId.toString())
-            }
-            isSaving = false
         }
     }
 }

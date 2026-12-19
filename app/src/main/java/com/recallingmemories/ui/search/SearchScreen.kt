@@ -2,7 +2,6 @@ package com.recallingmemories.ui.search
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +18,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +26,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,6 +45,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.recallingmemories.domain.model.Memory
+import com.recallingmemories.ui.component.EmptyStateView
+import com.recallingmemories.ui.component.recappBackground
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -59,9 +62,13 @@ fun SearchScreen(
     val hasSearched by viewModel.hasSearched.collectAsState()
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = { Text("搜索") },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -73,6 +80,7 @@ fun SearchScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .recappBackground()
                 .padding(innerPadding)
         ) {
             OutlinedTextField(
@@ -98,23 +106,24 @@ fun SearchScreen(
                         }
                     }
                 },
-                singleLine = true
+                singleLine = true,
+                shape = MaterialTheme.shapes.medium
             )
 
             if (results.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (hasSearched) "没有找到相关记忆，换个关键词试试" else "输入关键词搜索文字、地点、人物或标签",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                EmptyStateView(
+                    icon = Icons.Default.Search,
+                    title = if (hasSearched) "没有找到相关记忆" else "搜索拾忆",
+                    message = if (hasSearched) "换个关键词试试，或检查是否输入了错别字" else "输入关键词，找回文字、地点、人物或标签里的记忆",
+                    modifier = Modifier.weight(1f)
+                )
             } else {
+                Text(
+                    text = "找到 ${results.size} 条记忆",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 20.dp, bottom = 6.dp)
+                )
                 LazyColumn(
                     modifier = Modifier.fillMaxSize()
                 ) {
@@ -124,7 +133,12 @@ fun SearchScreen(
                             keyword = query,
                             onClick = { onMemoryClick(memory.id.toString()) }
                         )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f)
+                        )
                     }
+                    item { Spacer(modifier = Modifier.height(24.dp)) }
                 }
             }
         }
@@ -144,7 +158,12 @@ private fun SearchResultRow(
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         Text(
-            text = highlightKeyword(memory.text.ifEmpty { "无文字内容" }, keyword),
+            text = highlightKeyword(
+                text = memory.text.ifEmpty { "无文字内容" },
+                keyword = keyword,
+                highlightColor = MaterialTheme.colorScheme.primary,
+                highlightBackground = MaterialTheme.colorScheme.primaryContainer
+            ),
             style = MaterialTheme.typography.bodyLarge,
             maxLines = 3,
             color = MaterialTheme.colorScheme.onSurface
@@ -192,7 +211,12 @@ private fun SearchResultRow(
  * 把文本中出现的 [keyword]（大小写不敏感）高亮为粗体+主色，便于在搜索结果里定位命中。
  * keyword 为空或未命中时返回原文本。
  */
-private fun highlightKeyword(text: String, keyword: String): AnnotatedString {
+private fun highlightKeyword(
+    text: String,
+    keyword: String,
+    highlightColor: Color,
+    highlightBackground: Color
+): AnnotatedString {
     if (keyword.isBlank()) return AnnotatedString(text)
     return buildAnnotatedString {
         val lowerText = text.lowercase()
@@ -207,9 +231,9 @@ private fun highlightKeyword(text: String, keyword: String): AnnotatedString {
             append(text.substring(start, idx))
             withStyle(
                 SpanStyle(
-                    color = Color(0xFFE65100),
+                    color = highlightColor,
                     fontWeight = FontWeight.Bold,
-                    background = Color(0xFFFFE0B2)
+                    background = highlightBackground
                 )
             ) {
                 append(text.substring(idx, idx + keyword.length))

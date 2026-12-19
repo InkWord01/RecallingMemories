@@ -172,7 +172,7 @@ private fun ThemeCard(
         Text(
             text = preview.theme.description,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = preview.colors[0].copy(alpha = 0.78f),
             textAlign = TextAlign.Center
         )
 

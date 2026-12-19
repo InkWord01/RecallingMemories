@@ -7,12 +7,14 @@ import com.recallingmemories.domain.mapper.MemoryMapper
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.usecase.SearchMemoriesUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @HiltViewModel
@@ -34,7 +36,9 @@ class SearchViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             memoryRepository.getAllWithRelations().collect { entities ->
-                allMemories = entities.map { MemoryMapper.toDomain(it) }
+                allMemories = withContext(Dispatchers.Default) {
+                    entities.map { MemoryMapper.toDomain(it) }
+                }
             }
         }
     }
@@ -51,7 +55,10 @@ class SearchViewModel @Inject constructor(
         }
         searchJob = viewModelScope.launch {
             delay(300)
-            _results.value = searchMemoriesUseCase(allMemories, keyword = keyword.trim())
+            val matched = withContext(Dispatchers.Default) {
+                searchMemoriesUseCase(allMemories, keyword = keyword.trim())
+            }
+            _results.value = matched
             _hasSearched.value = true
         }
     }

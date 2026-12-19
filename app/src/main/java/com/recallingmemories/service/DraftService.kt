@@ -39,12 +39,15 @@ class DraftService @Inject constructor(
         val anchorTimestamp: Long? = null,
         val anchorLocationName: String? = null,
         val anchorLatitude: Double? = null,
-        val anchorLongitude: Double? = null
+        val anchorLongitude: Double? = null,
+        /** 用户是否主动修改过时间（自动捕获的当前时间不算有效草稿内容）。 */
+        val anchorEdited: Boolean = false
     ) {
         /** 草稿是否完全为空（没有任何待保存内容）。 */
         val isEmpty: Boolean
             get() = text.isBlank() && attachments.isEmpty() && tags.isEmpty() &&
-                personIds.isEmpty() && mood == null && anchorLocationName == null
+                personIds.isEmpty() && mood == null && moodScore == 50f &&
+                !anchorEdited && anchorLocationName == null
     }
 
     fun save(state: DraftState) {

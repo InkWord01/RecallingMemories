@@ -1,7 +1,9 @@
 package com.recallingmemories.ui.map
 
 import android.Manifest
-import android.content.pm.PackageManager
+import android.content.ComponentCallbacks2
+import android.content.Context
+import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -20,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
@@ -27,11 +30,13 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,59 +68,88 @@ import com.amap.api.maps.TextureMapView
 import com.amap.api.maps.model.LatLng
 import com.amap.api.maps.model.LatLngBounds
 import com.amap.api.maps.model.MarkerOptions
+import com.recallingmemories.service.PrivacyConsentManager
 import com.recallingmemories.ui.component.AnimatedMapIllustration
 import com.recallingmemories.ui.component.HintCard
 import com.recallingmemories.ui.component.RecordHeader
+import com.recallingmemories.ui.component.recappBackground
 import com.recallingmemories.ui.theme.AppRadius
 import com.recallingmemories.ui.theme.AppSpacing
 import com.recallingmemories.ui.theme.NightGoldInfo
 import com.recallingmemories.ui.theme.NightGoldPrimary
 import com.recallingmemories.ui.theme.NightGoldSuccess
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MapScreen(
     onMemoryClick: (String) -> Unit = {},
     onRecordClick: () -> Unit = {},
+    onRecordWithLocation: () -> Unit = onRecordClick,
+    onSearchClick: (() -> Unit)? = null,
     viewModel: MapViewModel = hiltViewModel()
 ) {
     val clusters by viewModel.clusters.collectAsState()
     val currentLocation by viewModel.currentLocation.collectAsState()
     val isLocationLoading by viewModel.isLocationLoading.collectAsState()
     val context = LocalContext.current
-
-    // 运行时申请定位权限（高德地图「我的位置」蓝点需要）
-    var hasLocationPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
-                PackageManager.PERMISSION_GRANTED
+    val locationPermissions = remember {
+        arrayOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
         )
     }
+
+    // 未同意隐私说明前不初始化高德地图 SDK；用户可在此页主动同意后启用。
+    var privacyAccepted by remember { mutableStateOf(PrivacyConsentManager.isAccepted(context)) }
+    // 统一按 FINE 或 COARSE 任一授权判断定位权限，并同时申请两者（Android 12+ 可选精确/大致位置）。
+    var hasLocationPermission by remember {
+        mutableStateOf(hasAnyLocationPermission(context))
+    }
     val locationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        val granted = hasAnyLocationPermission(context)
         hasLocationPermission = granted
         if (granted) viewModel.fetchCurrentLocation()
+    }
+
+    if (!privacyAccepted) {
+        MapPrivacyGate(
+            onSearchClick = onSearchClick,
+            onAccept = {
+                if (PrivacyConsentManager.accept(context)) {
+                    privacyAccepted = true
+                    // 同意隐私说明后直接衔接权限申请与定位，减少用户再找一次按钮。
+                    if (hasLocationPermission) {
+                        viewModel.fetchCurrentLocation()
+                    } else {
+                        locationPermissionLauncher.launch(locationPermissions)
+                    }
+                } else {
+                    Toast.makeText(context, "启用失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+        return
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .recappBackground()
     ) {
-        RecordHeader()
+        RecordHeader(onSearchClick = onSearchClick)
 
         if (clusters.isEmpty()) {
             EmptyMapState(
-                onRecordClick = onRecordClick,
-                onAutoLocationClick = onRecordClick,
+                onAutoLocationClick = onRecordWithLocation,
                 context = context,
                 currentLocation = currentLocation,
                 isLocationLoading = isLocationLoading,
                 hasLocationPermission = hasLocationPermission,
-                onRequestLocation = {
-                    locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-                },
+                onRequestLocation = { locationPermissionLauncher.launch(locationPermissions) },
                 onRefreshLocation = { viewModel.fetchCurrentLocation() }
             )
         } else {
@@ -124,14 +158,75 @@ fun MapScreen(
                 clusters = clusters,
                 hasLocationPermission = hasLocationPermission,
                 onMemoryClick = onMemoryClick,
-                onRequestLocation = {
-                    locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-                }
+                onRequestLocation = { locationPermissionLauncher.launch(locationPermissions) }
             )
         }
     }
 }
 
+private fun hasAnyLocationPermission(context: Context): Boolean {
+    return ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_FINE_LOCATION
+    ) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+}
+
+@Composable
+private fun MapPrivacyGate(
+    onSearchClick: (() -> Unit)?,
+    onAccept: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .recappBackground()
+    ) {
+        RecordHeader(onSearchClick = onSearchClick)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = AppSpacing.lg),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.LocationOn,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(56.dp)
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = "地图与定位需要高德 SDK",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "您此前选择了仅使用本地功能。启用地图与定位前，需同意高德地图/定位 SDK 按隐私协议处理设备信息、网络信息与位置信息。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(20.dp))
+            Button(
+                onClick = onAccept,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(AppRadius.chip)
+            ) {
+                Text("同意并启用地图定位")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MapContent(
     clusters: List<LocationCluster>,
@@ -141,12 +236,15 @@ private fun MapContent(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    // 立即创建 TextureMapView 并在 DisposableEffect 里 onCreate：不能等到
-    // LifecycleEventObserver 的 ON_CREATE 回调——进入该页面时生命周期已过 CREATED，
-    // 观察者不会补发 ON_CREATE，原实现会让 mapView 永远为 null、地图不渲染。
-    val mapView = remember { TextureMapView(context) }
+    val mapView = remember(lifecycleOwner) { TextureMapView(context) }
     // 轨迹还原：把各记忆点按时间连线。默认关，避免单点/少点时无意义连线干扰。
     var showTrajectory by rememberSaveable { mutableStateOf(false) }
+    // 同一地点存在多条记忆时，先弹出列表让用户选择，而不是强行打开最新一条。
+    var selectedCluster by remember { mutableStateOf<LocationCluster?>(null) }
+
+    LaunchedEffect(clusters.size) {
+        if (clusters.size < 2) showTrajectory = false
+    }
 
     // 首次进入若无定位权限，主动申请一次。用 LaunchedEffect 触发（不要在组合体里直接调
     // ActivityResultLauncher），requested 用 rememberSaveable 防止旋转后重弹。
@@ -158,22 +256,56 @@ private fun MapContent(
         }
     }
 
-    // 转发生命周期给 TextureMapView
-    DisposableEffect(lifecycleOwner) {
-        mapView.onCreate(null)
+    // 转发生命周期给 TextureMapView：ON_DESTROY 与 onDispose 只销毁一次，
+    // 并转发 onSaveInstanceState/onLowMemory（通过 ComponentCallbacks2 监听低内存）。
+    DisposableEffect(mapView, lifecycleOwner) {
+        var destroyed = false
+        fun destroyOnce() {
+            if (!destroyed) {
+                destroyed = true
+                runCatching { mapView.onDestroy() }
+            }
+        }
+        mapView.onCreate(Bundle())
+
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> mapView.onResume()
-                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
-                Lifecycle.Event.ON_DESTROY -> mapView.onDestroy()
+                Lifecycle.Event.ON_RESUME -> runCatching { mapView.onResume() }
+                Lifecycle.Event.ON_PAUSE -> {
+                    runCatching { mapView.onSaveInstanceState(Bundle()) }
+                    runCatching { mapView.onPause() }
+                }
+                Lifecycle.Event.ON_DESTROY -> destroyOnce()
                 else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
+
+        val componentCallbacks = object : ComponentCallbacks2 {
+            override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {}
+            override fun onLowMemory() {
+                runCatching { mapView.onLowMemory() }
+            }
+
+            override fun onTrimMemory(level: Int) {
+                runCatching { mapView.onLowMemory() }
+            }
+        }
+        context.applicationContext.registerComponentCallbacks(componentCallbacks)
+
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            mapView.onDestroy()
+            context.applicationContext.unregisterComponentCallbacks(componentCallbacks)
+            runCatching { mapView.onSaveInstanceState(Bundle()) }
+            destroyOnce()
         }
+    }
+
+    // 仅在 clusters 首次加载或数据变化时重建 marker / 调整相机；仅切换轨迹时不重置相机。
+    var renderedClusters by remember { mutableStateOf<List<LocationCluster>?>(null) }
+    var renderedTrajectory by remember { mutableStateOf<Boolean?>(null) }
+    val markerToCluster = remember {
+        mutableMapOf<com.amap.api.maps.model.Marker, LocationCluster>()
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -189,9 +321,30 @@ private fun MapContent(
                 // 显示蓝点定位
                 aMap.isMyLocationEnabled = hasLocationPermission
 
+                // 点击 marker：单条记忆直接进详情；同地点多条先弹列表供选择。
+                aMap.setOnMarkerClickListener { marker ->
+                    val cluster = markerToCluster[marker]
+                    if (cluster != null && cluster.memories.isNotEmpty()) {
+                        if (cluster.memories.size == 1) {
+                            onMemoryClick(cluster.memories.first().id.toString())
+                        } else {
+                            selectedCluster = cluster
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                }
+
+                if (renderedClusters == clusters && renderedTrajectory == showTrajectory) {
+                    return@AndroidView
+                }
+                val clustersChanged = renderedClusters != clusters
+                renderedClusters = clusters
+                renderedTrajectory = showTrajectory
+
                 aMap.clear()
-                // 记录每个 marker 对应的 cluster，点击时按最近一条记忆跳转详情。
-                val markerToCluster = mutableMapOf<com.amap.api.maps.model.Marker, LocationCluster>()
+                markerToCluster.clear()
                 val points = clusters.mapNotNull { cluster ->
                     val latLng = LatLng(cluster.latitude, cluster.longitude)
                     val marker = aMap.addMarker(
@@ -204,19 +357,8 @@ private fun MapContent(
                     latLng
                 }
 
-                // 点击 marker 跳转到该 cluster 最近一条记忆详情
-                aMap.setOnMarkerClickListener { marker ->
-                    val cluster = markerToCluster[marker]
-                    val latest = cluster?.memories?.firstOrNull()
-                    if (latest != null) {
-                        onMemoryClick(latest.id.toString())
-                        true
-                    } else {
-                        false
-                    }
-                }
-                // 自动缩放至覆盖所有点
-                if (points.isNotEmpty()) {
+                // 自动缩放至覆盖所有点：仅在首次加载或数据变化时调整相机。
+                if (points.isNotEmpty() && clustersChanged) {
                     val bounds = LatLngBounds.Builder()
                         .apply { points.forEach { include(it) } }
                         .build()
@@ -241,31 +383,142 @@ private fun MapContent(
             }
         )
 
-        // 轨迹还原开关
-        FloatingActionButton(
-            onClick = { showTrajectory = !showTrajectory },
+        // 地图摘要，帮助用户快速了解足迹规模
+        val totalMemories = clusters.sumOf { it.memories.size }
+        Surface(
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(16.dp),
-            containerColor = if (showTrajectory) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.surface
-            }
+                .align(Alignment.TopStart)
+                .padding(12.dp),
+            shape = RoundedCornerShape(100.dp),
+            color = MaterialTheme.colorScheme.background.copy(alpha = 0.92f),
+            shadowElevation = 2.dp
         ) {
-            Icon(
-                imageVector = Icons.Default.Route,
-                contentDescription = "轨迹还原",
-                tint = if (showTrajectory) MaterialTheme.colorScheme.onPrimary
-                else MaterialTheme.colorScheme.onSurfaceVariant
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.LocationOn,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "${clusters.size} 个地点 · ${totalMemories} 条记忆",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+
+        // 至少两个地点时才显示轨迹开关，并带明确文字标签。
+        if (clusters.size >= 2) {
+            ExtendedFloatingActionButton(
+                onClick = { showTrajectory = !showTrajectory },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(16.dp),
+                containerColor = if (showTrajectory) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.surface
+                },
+                contentColor = if (showTrajectory) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.Route,
+                        contentDescription = null
+                    )
+                },
+                text = {
+                    Text(if (showTrajectory) "隐藏轨迹" else "轨迹还原")
+                }
             )
+        }
+
+        selectedCluster?.let { cluster ->
+            ModalBottomSheet(
+                onDismissRequest = { selectedCluster = null },
+                containerColor = MaterialTheme.colorScheme.background
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 32.dp)
+                ) {
+                    Text(
+                        text = cluster.title,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "共 ${cluster.memories.size} 条记忆，选择一条查看",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    val timeFormat = SimpleDateFormat("yyyy年M月d日 HH:mm", Locale.CHINA)
+                    cluster.memories.forEach { memory ->
+                        Surface(
+                            onClick = {
+                                selectedCluster = null
+                                onMemoryClick(memory.id.toString())
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(AppRadius.card),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                ) {
+                                    Text(
+                                        text = timeFormat.format(memory.createdAt),
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = memory.text.ifBlank { "查看这条记忆" },
+                                        fontSize = 14.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
 private fun EmptyMapState(
-    onRecordClick: () -> Unit,
     onAutoLocationClick: () -> Unit,
     context: android.content.Context,
     currentLocation: com.recallingmemories.ui.map.CurrentLocation?,
@@ -320,10 +573,10 @@ private fun EmptyMapState(
         Spacer(modifier = Modifier.height(36.dp))
 
         Button(
-            onClick = onRecordClick,
+            onClick = onAutoLocationClick,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp),
+                .height(52.dp),
             shape = RoundedCornerShape(AppRadius.chip),
             colors = ButtonDefaults.buttonColors(
                 containerColor = NightGoldPrimary,
@@ -338,12 +591,12 @@ private fun EmptyMapState(
             Text("去记录第一条足迹", fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
         }
 
-        Spacer(modifier = Modifier.height(36.dp))
+        Spacer(modifier = Modifier.height(32.dp))
 
         HintCard(
             icon = Icons.Default.MyLocation,
             title = "自动定位",
-            description = "记录时点击位置即可自动获取",
+            description = "点击即进入记录页并自动获取当前位置",
             iconBackgroundColor = NightGoldInfo.copy(alpha = 0.12f),
             iconTint = NightGoldInfo,
             onClick = onAutoLocationClick
@@ -423,13 +676,14 @@ private fun CurrentLocationCard(
                 if (hasLocationPermission) {
                     IconButton(
                         onClick = onRefreshLocation,
-                        modifier = Modifier.size(32.dp)
+                        enabled = !isLocationLoading,
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "刷新位置",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -459,11 +713,10 @@ private fun CurrentLocationCard(
                 }
                 isLocationLoading -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.MyLocation,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp)
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = NightGoldInfo
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(

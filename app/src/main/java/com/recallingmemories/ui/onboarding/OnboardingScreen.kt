@@ -46,7 +46,7 @@ fun OnboardingScreen(onFinish: () -> Unit = {}) {
         Triple("✨", timeOfDay.greeting, "打开就能写。一瞬间的想法，不会从指缝溜走。"),
         Triple("📍", "时空都在", "自动记录在哪、和谁、什么时间。还原此刻的全部语境。"),
         Triple("📅", "那年今日", "一年后，今天写下的想法会被悄悄送回来。"),
-        Triple("🔒", "默认本地存储", "记忆只保存在你的设备上。是否上云，由你决定。")
+        Triple("🔒", "默认本地存储", "记忆默认保存在本机；地图定位使用高德 SDK，仅在您同意后启用。云同步尚未上线，系统自动云备份已关闭。")
     )
 
     val primaryColor = Color(0xFF6C9CFF)

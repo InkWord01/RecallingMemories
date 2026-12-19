@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,12 +34,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.recallingmemories.ui.theme.AppRadius
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
+
+private fun localDateToUtcMillis(timestamp: Long): Long {
+    val local = Calendar.getInstance().apply { timeInMillis = timestamp }
+    return Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+        clear()
+        set(
+            local.get(Calendar.YEAR),
+            local.get(Calendar.MONTH),
+            local.get(Calendar.DAY_OF_MONTH),
+            0, 0, 0
+        )
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,7 +65,8 @@ fun DateTimeCard(
     initialTimestamp: Long = System.currentTimeMillis(),
     onTimestampChanged: (Long) -> Unit = {}
 ) {
-    var selectedTimestamp by remember { mutableLongStateOf(initialTimestamp) }
+    // 以父组件传入的时间为 key：保存/清空/重新定位后卡片能同步刷新，而不是停留在首次组合的旧值。
+    var selectedTimestamp by remember(initialTimestamp) { mutableLongStateOf(initialTimestamp) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
 
@@ -56,8 +75,12 @@ fun DateTimeCard(
     val month = calendar.get(Calendar.MONTH) + 1
     val day = calendar.get(Calendar.DAY_OF_MONTH)
 
-    val dateFormat = SimpleDateFormat("yyyy年M月d日 EEEE", Locale.CHINA)
+    val dateFormat = SimpleDateFormat("yyyy年M月d日", Locale.CHINA)
+    val weekdayFormat = SimpleDateFormat("EEEE", Locale.CHINA)
+    val timeFormat = SimpleDateFormat("HH:mm", Locale.CHINA)
     val date = dateFormat.format(Date(selectedTimestamp))
+    val weekday = weekdayFormat.format(Date(selectedTimestamp))
+    val time = timeFormat.format(Date(selectedTimestamp))
 
     val lunarText = try {
         LunarCalendar.solarToLunar(year, month, day)
@@ -78,7 +101,7 @@ fun DateTimeCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -100,16 +123,58 @@ fun DateTimeCard(
 
             Spacer(modifier = Modifier.width(14.dp))
 
-            Text(
-                text = date,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+            androidx.compose.foundation.layout.Column(
                 modifier = Modifier.weight(1f)
-            )
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = date,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = time,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                val subLine = listOfNotNull(
+                    weekday,
+                    lunarText.takeIf { it.isNotBlank() }?.let { "农历 $it" }
+                ).joinToString(" · ")
+                Text(
+                    text = subLine,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+
+            // 一键恢复当前时间，减少进入日期/时间选择器的操作。
+            TextButton(
+                onClick = {
+                    val now = System.currentTimeMillis()
+                    selectedTimestamp = now
+                    onTimestampChanged(now)
+                },
+                modifier = Modifier.height(44.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)
+            ) {
+                Text(
+                    text = "此刻",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
 
             Icon(
                 imageVector = Icons.Default.ChevronRight,
-                contentDescription = null,
+                contentDescription = "修改时间",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(12.dp)
             )
@@ -117,8 +182,12 @@ fun DateTimeCard(
     }
 
     if (showDatePicker) {
+        // Material3 DatePicker 使用 UTC 零点表示日期，这里把本地日期转成对应的 UTC 日期毫秒。
+        val initialDatePickerMillis = remember(selectedTimestamp) {
+            localDateToUtcMillis(selectedTimestamp)
+        }
         val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = selectedTimestamp
+            initialSelectedDateMillis = initialDatePickerMillis
         )
 
         DatePickerDialog(
@@ -126,10 +195,26 @@ fun DateTimeCard(
             confirmButton = {
                 TextButton(onClick = {
                     datePickerState.selectedDateMillis?.let { dateMillis ->
-                        val cal = Calendar.getInstance()
-                        cal.timeInMillis = dateMillis
-                        cal.set(Calendar.HOUR_OF_DAY, calendar.get(Calendar.HOUR_OF_DAY))
-                        cal.set(Calendar.MINUTE, calendar.get(Calendar.MINUTE))
+                        // 先按 UTC 取出用户选择的年月日，再在本地时区还原日期并保留原时分，
+                        // 避免东八区/西时区下日期偏移一天。
+                        val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                            timeInMillis = dateMillis
+                        }
+                        val currentCal = Calendar.getInstance().apply {
+                            timeInMillis = selectedTimestamp
+                        }
+                        val cal = Calendar.getInstance().apply {
+                            clear()
+                            set(
+                                utcCal.get(Calendar.YEAR),
+                                utcCal.get(Calendar.MONTH),
+                                utcCal.get(Calendar.DAY_OF_MONTH),
+                                currentCal.get(Calendar.HOUR_OF_DAY),
+                                currentCal.get(Calendar.MINUTE),
+                                0
+                            )
+                            set(Calendar.MILLISECOND, 0)
+                        }
                         selectedTimestamp = cal.timeInMillis
                         onTimestampChanged(selectedTimestamp)
                     }

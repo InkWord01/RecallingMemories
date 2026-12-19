@@ -17,12 +17,9 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.service.AttachmentStore
+import java.io.File
 
 @Composable
 fun ThumbnailGrid(
@@ -71,11 +69,7 @@ private fun ThumbnailItem(
     onClick: () -> Unit,
     onRemoveClick: (() -> Unit)? = null
 ) {
-    var imageData by remember { mutableStateOf<ByteArray?>(null) }
-
-    LaunchedEffect(attachment.id) {
-        imageData = AttachmentStore.loadData(attachment.path)
-    }
+    val file = remember(attachment.path) { AttachmentStore.resolveFile(attachment.path) }
 
     Box(
         modifier = Modifier
@@ -85,22 +79,40 @@ private fun ThumbnailItem(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        imageData?.let { data ->
-            AsyncImage(
-                model = data,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
-        }
-
-        if (attachment.kind == Attachment.Kind.VIDEO) {
-            Icon(
-                imageVector = Icons.Default.PlayArrow,
-                contentDescription = "视频",
-                tint = Color.White,
-                modifier = Modifier.size(32.dp)
-            )
+        when (attachment.kind) {
+            Attachment.Kind.PHOTO, Attachment.Kind.LIVE_PHOTO -> {
+                if (file.exists()) {
+                    // 直接给 Coil 传 File：由 Coil 在后台按目标尺寸采样解码并缓存，避免主线程整文件读入内存。
+                    AsyncImage(
+                        model = file,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+            }
+            Attachment.Kind.VIDEO -> {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = "视频",
+                    tint = Color.White,
+                    modifier = Modifier.size(32.dp)
+                )
+            }
+            Attachment.Kind.AUDIO -> {
+                Text(
+                    text = "语音",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            else -> {
+                Text(
+                    text = "附件",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
         // 删除按钮：onRemoveClick 非空时显示，点 ✕ 移除该附件。
