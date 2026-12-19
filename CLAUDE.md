@@ -70,7 +70,7 @@ AMap SDK privacy consent is no longer granted automatically in `App.onCreate`: f
 
 DI modules live in `di/`:
 
-- `DatabaseModule` builds the Room database `recalling_memories.db` (with `MIGRATION_1_2`) and provides the three DAOs.
+- `DatabaseModule` builds the Room database `recalling_memories.db` (with `MIGRATION_1_2` and `MIGRATION_2_3`) and provides the three DAOs.
 - `AppModule` is now mostly a placeholder — location no longer needs a provided client (see Location below).
 
 When adding injected workers, keep them `@HiltWorker` with assisted `Context`/`WorkerParameters` because WorkManager is configured through the app-level `HiltWorkerFactory`.
@@ -80,14 +80,14 @@ When adding injected workers, keep them `@HiltWorker` with assisted `Context`/`W
 Room entities (`data/model/`):
 
 - `MemoryEntity` (`memories`): id, text, createdAt (Long), locationName, latitude, longitude, weatherIcon, moodTag, **tags as comma-separated String**.
-- `PersonEntity` (`persons`): id, name, contactIdentifier, avatarPath.
+- `PersonEntity` (`persons`): id, name, contactIdentifier, avatarPath, relationship, birthday (ISO `yyyy-MM-dd`), note.
 - `AttachmentEntity` (`attachments`): id, kindRaw (`photo`/`livePhoto`/`video`/`audio`), path, thumbnailPath, duration, createdAt, memoryId (FK → memories, CASCADE).
 - `MemoryPersonCrossRef` (`memory_person_cross_ref`): many-to-many memory↔person, both FKs CASCADE, indexed (added in `MIGRATION_1_2`).
 - `MemoryWithRelations`: `@Embedded` memory + `@Relation` people (via Junction) + attachments.
 
-`Converters` converts `Date`↔`Long`. Database version is **2** with `exportSchema = true` (schemas go to `app/schemas`); bump and add a migration when changing schemas (the migration must match, since `fallbackToDestructiveMigration` is not enabled).
+`Converters` converts `Date`↔`Long`. Database version is **3** with `exportSchema = true` (schemas go to `app/schemas`); bump and add a migration when changing schemas (the migration must match, since `fallbackToDestructiveMigration` is not enabled).
 
-DAOs (`data/db/`) expose `Flow` queries and suspend mutations. `PersonDao.getAllWithMemoryCount` returns `PersonWithMemoryCount` (LEFT JOIN + COUNT). `MemoryDao.search` is a SQL `LIKE` over text/locationName/moodTag (the richer in-memory search lives in `SearchMemoriesUseCase`/`MemorySearch`).
+DAOs (`data/db/`) expose `Flow` queries and suspend mutations. `PersonDao.getAllWithMemoryCount` returns `PersonWithMemoryCount` (LEFT JOIN + COUNT + MAX(m.createdAt) for 「最近同行」 sorting); `PersonDao.observeById` and `MemoryDao.getByPersonWithRelations` power the person detail page. `MemoryDao.search` is a SQL `LIKE` over text/locationName/moodTag (the richer in-memory search lives in `SearchMemoriesUseCase`/`MemorySearch`).
 
 Repositories (`data/repository/`) are thin wrappers. `MemoryRepository.setPeople` rewrites a memory's person associations (delete-then-insert). `AttachmentRepository.delete*` also deletes the underlying file via `AttachmentStore`.
 
@@ -115,7 +115,7 @@ Typical write path: Compose event → screen `ViewModel` → `SaveMemoryUseCase`
 
 Navigation is centralized in `ui/navigation/`:
 
-- `Screen` defines routes, including parameterized `memory/{memoryId}` and `share/{memoryId}` (with `createRoute(id)` helpers).
+- `Screen` defines routes, including parameterized `memory/{memoryId}`, `share/{memoryId}` and `person/{personId}` (with `createRoute(id)` helpers).
 - `Tab` defines the four bottom tabs: Record(记录), Timeline(时光), Map(足迹), Profile(我的).
 - `AppNavGraph` shows `OnboardingScreen` before the main `NavHost` when `OnboardingService.needsToShow`. The `Scaffold` only shows the `BottomNavBar` for tab routes; `contentWindowInsets = WindowInsets.statusBars` (the bottom bar handles its own gesture inset).
 
@@ -163,7 +163,8 @@ The manifest declares minimal runtime permissions (fine/coarse location, legacy 
 - **Tags** are stored on `MemoryEntity` as a comma-separated string and mapped to/from domain lists in `MemoryMapper` (commas in a tag become full-width `，`).
 - **Write path**: `SaveMemoryUseCase` is the transactional entry point; `RecordViewModel.save` uses it. Some other screens write directly through repositories — check the surrounding feature before choosing a pattern.
 - **Cloud sync** is preference/state plumbing (`CloudSyncService`) rather than a real WebDAV sync implementation.
-- **Versioning**: bump `versionCode` and `versionName` patch for every testable change (currently 0.1.30 / code 31). About/Profile screens read `BuildConfig.VERSION_NAME` where possible. GitHub Actions workflow `.github/workflows/android-ci.yml` runs unit tests, lint and debug build on the `android` branch.
+- **Versioning**: bump `versionCode` and `versionName` patch for every testable change (currently 0.1.31 / code 32). About/Profile screens read `BuildConfig.VERSION_NAME` where possible. GitHub Actions workflow `.github/workflows/android-ci.yml` runs unit tests, lint and debug build on the `android` branch.
+- **People center (F-03)**: `PeopleManagementScreen` lists people with 最近同行/记忆最多/按姓名 sort and opens `PersonDetailScreen` (relationship/birthday/note header, associated memories timeline, 「记录与 TA 的此刻」). Shared `PersonInputDialog` (`ui/people/PersonComponents.kt`) edits name/avatar/relationship/birthday/note using the same avatar cleanup rules as before. Record page `PeoplePickerDialog` can create-and-select a person by name (`RecordViewModel.createPersonAndSelect`; reuses exact same-name person); `RecordScreen` consumes `recordPersonIdSignal` to preselect a person when navigating from person detail (`RecordViewModel.addPersonById`).
 - **App lock**: `AppLockService` (`app_lock_prefs`) stores only a PBKDF2-HmacSHA256 salted hash of a 4-6 digit app password (helper `AppLockPassword`, covered by `AppLockPasswordTest`), plus bio/auto-lock/hide-recent prefs and persisted failed-attempt/lockout state (5 failures → 30s cooldown). `MainActivity` is a `FragmentActivity` (for `androidx.biometric.BiometricPrompt`) and gates `AppNavGraph` behind `AppLockScreen`; `onStop` records background time and `onStart` re-locks according to auto-lock delay (0/60s/300s). Biometric unlock falls back to the app password; hide-recent adds `FLAG_SECURE`. Settings live in `AppLockSettingsScreen`/`AppLockSettingsViewModel` under Profile → 隐私与安全.
 - **Backup/restore**: exports take a consistent snapshot (`PRAGMA wal_checkpoint(TRUNCATE)` + checked write transaction), validate zip bounds/path traversal/SQLite integrity/SHA-256, and restore on next launch before Room opens with rollback on failure. Optional password encryption uses `BackupCrypto` (AES-256-GCM + PBKDF2-HmacSHA256, 120k iterations, header as AAD, magic `RMENC001`); `inspectBackup` decrypts/authenticates first for the pre-restore preview, while legacy plain zip backups remain readable. `BackupCryptoTest` covers round-trip, wrong password and tampering.
 - **Search / OnThisDay**: consolidated on `SearchMemoriesUseCase` and `OnThisDayUseCase`; legacy service wrappers delegate to them.

@@ -14,6 +14,9 @@ class PersonRepository @Inject constructor(
     fun getAll(): Flow<List<PersonEntity>> =
         personDao.getAll()
 
+    fun observeById(id: String): Flow<PersonEntity?> =
+        personDao.observeById(id)
+
     fun getAllWithMemoryCount(): Flow<List<PersonWithMemoryCount>> =
         personDao.getAllWithMemoryCount()
 

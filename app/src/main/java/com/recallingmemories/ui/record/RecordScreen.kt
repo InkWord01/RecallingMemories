@@ -104,6 +104,8 @@ fun RecordScreen(
     onShareMemory: (String) -> Unit = {},
     autoLocateSignal: Int = 0,
     onAutoLocateHandled: () -> Unit = {},
+    recordPersonIdSignal: String? = null,
+    onRecordPersonHandled: () -> Unit = {},
     viewModel: RecordViewModel = hiltViewModel()
 ) {
     val draftText by viewModel.draftText
@@ -263,6 +265,19 @@ fun RecordScreen(
         !anchorName.isNullOrBlank() -> anchorName
         spacetimeAnchor?.coordinate != null -> "已标记当前位置"
         else -> "标记地点"
+    }
+
+    // 从人物详情“记录与 TA 的此刻”进入时，自动预选该人物并继续记录。
+    LaunchedEffect(recordPersonIdSignal) {
+        val personId = recordPersonIdSignal
+        if (!personId.isNullOrBlank()) {
+            viewModel.addPersonById(personId) { ok ->
+                if (!ok) {
+                    Toast.makeText(context, "人物不存在或已被删除", Toast.LENGTH_SHORT).show()
+                }
+            }
+            onRecordPersonHandled()
+        }
     }
 
     // 从地图空状态“去记录第一条足迹/自动定位”进入时，自动触发一次定位。
@@ -814,6 +829,9 @@ fun RecordScreen(
             availablePeople = availablePeople,
             selectedPeople = selectedPeople,
             onPersonSelected = { person -> viewModel.addPerson(person) },
+            onCreatePerson = { name, onResult ->
+                viewModel.createPersonAndSelect(name, onResult)
+            },
             onDismiss = { showPeoplePicker = false }
         )
     }
@@ -973,85 +991,175 @@ private fun PeoplePickerDialog(
     availablePeople: List<PersonEntity>,
     selectedPeople: List<PersonEntity>,
     onPersonSelected: (PersonEntity) -> Unit,
+    onCreatePerson: (String, (PersonEntity?) -> Unit) -> Unit = { _, onResult -> onResult(null) },
     onDismiss: () -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
-    val filteredPeople = remember(availablePeople, searchQuery) {
-        val keyword = searchQuery.trim()
+    var isCreating by remember { mutableStateOf(false) }
+    var createError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val keyword = searchQuery.trim()
+    val filteredPeople = remember(availablePeople, keyword) {
         if (keyword.isBlank()) availablePeople
         else availablePeople.filter { it.name.contains(keyword, ignoreCase = true) }
     }
+    val exactMatch = remember(availablePeople, keyword) {
+        keyword.isNotBlank() && availablePeople.any { it.name.trim().equals(keyword, ignoreCase = true) }
+    }
+    val canCreate = keyword.isNotBlank() && !exactMatch && !isCreating
 
     androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isCreating) onDismiss() },
         title = { Text("选择人物") },
         text = {
-            if (availablePeople.isEmpty()) {
-                Text(
-                    text = "还没有添加人物，请先在「人物管理」中添加。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = {
+                        searchQuery = it
+                        createError = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("搜索人物，或输入姓名新建") },
+                    singleLine = true,
+                    enabled = !isCreating,
+                    shape = RoundedCornerShape(12.dp)
                 )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("搜索人物") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                    if (filteredPeople.isEmpty()) {
+
+                if (canCreate) {
+                    Surface(
+                        onClick = {
+                            if (isCreating) return@Surface
+                            isCreating = true
+                            createError = null
+                            onCreatePerson(keyword) { created ->
+                                isCreating = false
+                                if (created != null) {
+                                    onPersonSelected(created)
+                                    Toast.makeText(
+                                        context,
+                                        "已新建并选中「${created.name}」",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    onDismiss()
+                                } else {
+                                    createError = "创建失败，请重试"
+                                }
+                            }
+                        },
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(AppSpacing.md),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PersonAdd,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Spacer(modifier = Modifier.width(AppSpacing.sm))
+                            Text(
+                                text = "新建人物「$keyword」并选中",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+                if (isCreating) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(AppSpacing.sm))
                         Text(
-                            text = "没有找到匹配的人物",
+                            text = "正在新建人物…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                createError?.let { message ->
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                if (availablePeople.isEmpty()) {
+                    if (keyword.isBlank()) {
+                        Text(
+                            text = "还没有人物，输入姓名即可新建。",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    } else {
-                        Column(
-                            modifier = Modifier
-                                .heightIn(max = 360.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
-                        ) {
-                            filteredPeople.forEach { person ->
-                                val isSelected = selectedPeople.any { it.id == person.id }
-                                Surface(
-                                    onClick = { onPersonSelected(person) },
-                                    shape = MaterialTheme.shapes.medium,
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.primaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.surface
-                                    }
+                    }
+                } else if (filteredPeople.isEmpty()) {
+                    if (!canCreate && keyword.isNotBlank()) {
+                        Text(
+                            text = "没有找到匹配的人物，可直接新建。",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                    ) {
+                        filteredPeople.forEach { person ->
+                            val isSelected = selectedPeople.any { it.id == person.id }
+                            Surface(
+                                onClick = { if (!isCreating) onPersonSelected(person) },
+                                shape = MaterialTheme.shapes.medium,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surface
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(AppSpacing.md),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(AppSpacing.md),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        AvatarView(
-                                            name = person.name,
-                                            imagePath = person.avatarPath,
-                                            modifier = Modifier.size(40.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(AppSpacing.md))
+                                    AvatarView(
+                                        name = person.name,
+                                        imagePath = person.avatarPath,
+                                        modifier = Modifier.size(40.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(AppSpacing.md))
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = person.name,
                                             style = MaterialTheme.typography.bodyLarge,
                                             color = if (isSelected) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.weight(1f)
+                                            else MaterialTheme.colorScheme.onSurface
                                         )
-                                        if (isSelected) {
+                                        person.relationship?.takeIf { it.isNotBlank() }?.let { relation ->
                                             Text(
-                                                text = "已选择",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.primary
+                                                text = relation,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
+                                    }
+                                    if (isSelected) {
+                                        Text(
+                                            text = "已选择",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
                                     }
                                 }
                             }
@@ -1061,7 +1169,7 @@ private fun PeoplePickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss, enabled = !isCreating) {
                 Text("完成")
             }
         }

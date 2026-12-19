@@ -43,15 +43,34 @@ class PeopleManagementViewModel @Inject constructor(
         }
     }
 
-    fun addPerson(name: String, avatarPath: String? = null) {
-        if (name.isBlank()) return
+    fun addPerson(
+        name: String,
+        avatarPath: String? = null,
+        relationship: String? = null,
+        birthday: String? = null,
+        note: String? = null,
+        onResult: (Boolean) -> Unit = {}
+    ) {
+        if (name.isBlank()) {
+            onResult(false)
+            return
+        }
         viewModelScope.launch {
-            personRepository.insert(
-                PersonEntity(
-                    name = name.trim(),
-                    avatarPath = avatarPath?.takeIf { it.isNotBlank() }
+            val ok = runCatching {
+                personRepository.insert(
+                    PersonEntity(
+                        name = name.trim(),
+                        avatarPath = avatarPath?.takeIf { it.isNotBlank() },
+                        relationship = relationship?.trim()?.takeIf { it.isNotBlank() },
+                        birthday = birthday?.takeIf { it.isNotBlank() },
+                        note = note?.trim()?.takeIf { it.isNotBlank() }
+                    )
                 )
-            )
+            }.isSuccess
+            if (!ok && !avatarPath.isNullOrBlank()) {
+                withContext(Dispatchers.IO) { AttachmentStore.deleteFile(avatarPath) }
+            }
+            onResult(ok)
         }
     }
 
@@ -68,8 +87,19 @@ class PeopleManagementViewModel @Inject constructor(
     /**
      * 更新人物。newAvatarPath 为 null 时保留原头像；传空串 "" 表示清除头像。
      */
-    fun updatePerson(person: PersonEntity, newName: String, newAvatarPath: String? = null) {
-        if (newName.isBlank()) return
+    fun updatePerson(
+        person: PersonEntity,
+        newName: String,
+        newAvatarPath: String? = null,
+        newRelationship: String? = person.relationship,
+        newBirthday: String? = person.birthday,
+        newNote: String? = person.note,
+        onResult: (Boolean) -> Unit = {}
+    ) {
+        if (newName.isBlank()) {
+            onResult(false)
+            return
+        }
         viewModelScope.launch {
             val oldAvatar = person.avatarPath
             val resolvedAvatar = when {
@@ -78,16 +108,26 @@ class PeopleManagementViewModel @Inject constructor(
                 else -> newAvatarPath
             }
             try {
-                personRepository.update(person.copy(name = newName.trim(), avatarPath = resolvedAvatar))
+                personRepository.update(
+                    person.copy(
+                        name = newName.trim(),
+                        avatarPath = resolvedAvatar,
+                        relationship = newRelationship?.trim()?.takeIf { it.isNotBlank() },
+                        birthday = newBirthday?.takeIf { it.isNotBlank() },
+                        note = newNote?.trim()?.takeIf { it.isNotBlank() }
+                    )
+                )
                 // 仅在更新成功后清理旧头像文件（替换或清除场景）。
                 if (!oldAvatar.isNullOrBlank() && oldAvatar != resolvedAvatar) {
                     withContext(Dispatchers.IO) { AttachmentStore.deleteFile(oldAvatar) }
                 }
+                onResult(true)
             } catch (e: Exception) {
                 // 更新失败时清理本次新复制但未入库的头像文件，避免孤立文件。
                 if (!newAvatarPath.isNullOrBlank() && newAvatarPath != oldAvatar) {
                     withContext(Dispatchers.IO) { AttachmentStore.deleteFile(newAvatarPath) }
                 }
+                onResult(false)
             }
         }
     }

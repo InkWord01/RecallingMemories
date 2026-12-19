@@ -65,7 +65,10 @@ object MemoryMapper {
             id = parseUuidSafe(entity.id),
             name = entity.name,
             contactIdentifier = entity.contactIdentifier,
-            avatarPath = entity.avatarPath
+            avatarPath = entity.avatarPath,
+            relationship = entity.relationship,
+            birthday = entity.birthday,
+            note = entity.note
         )
     }
 
@@ -99,7 +102,10 @@ object MemoryMapper {
             id = domain.id.toString(),
             name = domain.name,
             contactIdentifier = domain.contactIdentifier,
-            avatarPath = domain.avatarPath
+            avatarPath = domain.avatarPath,
+            relationship = domain.relationship,
+            birthday = domain.birthday,
+            note = domain.note
         )
     }
 

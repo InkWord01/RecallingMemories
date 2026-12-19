@@ -1,12 +1,11 @@
 package com.recallingmemories.ui.people
 
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,20 +16,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,35 +38,49 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import coil.compose.AsyncImage
 import com.recallingmemories.data.db.PersonWithMemoryCount
-import com.recallingmemories.data.model.PersonEntity
-import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.ui.component.AvatarView
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class PersonSortOption(val label: String) {
+    RECENT("最近同行"),
+    MEMORY_COUNT("记忆最多"),
+    NAME("按姓名")
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PeopleManagementScreen(
     onBackClick: () -> Unit = {},
+    onPersonClick: (String) -> Unit = {},
     viewModel: PeopleManagementViewModel = hiltViewModel()
 ) {
     val peopleWithCount by viewModel.peopleWithCount.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
     var editingPerson by remember { mutableStateOf<PersonWithMemoryCount?>(null) }
     var pendingDelete by remember { mutableStateOf<PersonWithMemoryCount?>(null) }
+    var sortOption by remember { mutableStateOf(PersonSortOption.RECENT) }
     val context = LocalContext.current
+
+    val sortedPeople = remember(peopleWithCount, sortOption) {
+        when (sortOption) {
+            PersonSortOption.RECENT -> peopleWithCount.sortedWith(
+                compareBy<PersonWithMemoryCount> { it.latestMemoryAt == null }
+                    .thenByDescending { it.latestMemoryAt ?: 0L }
+                    .thenBy { it.name }
+            )
+            PersonSortOption.MEMORY_COUNT -> peopleWithCount.sortedWith(
+                compareByDescending<PersonWithMemoryCount> { it.memoryCount }
+                    .thenBy { it.name }
+            )
+            PersonSortOption.NAME -> peopleWithCount.sortedBy { it.name }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -99,9 +111,37 @@ fun PeopleManagementScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                items(peopleWithCount) { personWithCount ->
+                item(key = "sort_header") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = "共 ${peopleWithCount.size} 位人物 · 点击查看人物详情与共同记忆",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            PersonSortOption.entries.forEach { option ->
+                                FilterChip(
+                                    selected = sortOption == option,
+                                    onClick = { sortOption = option },
+                                    label = { Text(option.label) }
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                }
+                items(sortedPeople, key = { it.id }) { personWithCount ->
                     PersonItem(
                         personWithCount = personWithCount,
+                        onClick = { onPersonClick(personWithCount.id) },
                         onEdit = { editingPerson = personWithCount },
                         onDelete = { pendingDelete = personWithCount }
                     )
@@ -115,10 +155,21 @@ fun PeopleManagementScreen(
             title = "添加人物",
             initialName = "",
             initialAvatarPath = null,
-            onConfirm = { name, avatarPath ->
-                viewModel.addPerson(name, avatarPath)
+            onConfirm = { form ->
+                viewModel.addPerson(
+                    name = form.name,
+                    avatarPath = form.avatarPath,
+                    relationship = form.relationship,
+                    birthday = form.birthday,
+                    note = form.note
+                ) { ok ->
+                    if (ok) {
+                        Toast.makeText(context, "已添加「${form.name}」", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "添加失败，请重试", Toast.LENGTH_SHORT).show()
+                    }
+                }
                 showAddDialog = false
-                Toast.makeText(context, "已添加「$name」", Toast.LENGTH_SHORT).show()
             },
             onDismiss = { showAddDialog = false }
         )
@@ -129,15 +180,25 @@ fun PeopleManagementScreen(
             title = "编辑人物",
             initialName = personWithCount.name,
             initialAvatarPath = personWithCount.avatarPath,
-            onConfirm = { name, avatarPath ->
-                viewModel.updatePerson(PersonEntity(
-                    id = personWithCount.id,
-                    name = personWithCount.name,
-                    contactIdentifier = personWithCount.contactIdentifier,
-                    avatarPath = personWithCount.avatarPath
-                ), name, avatarPath)
+            initialRelationship = personWithCount.relationship,
+            initialBirthday = personWithCount.birthday,
+            initialNote = personWithCount.note,
+            onConfirm = { form ->
+                viewModel.updatePerson(
+                    person = personWithCount.toPersonEntity(),
+                    newName = form.name,
+                    newAvatarPath = form.avatarPath,
+                    newRelationship = form.relationship,
+                    newBirthday = form.birthday,
+                    newNote = form.note
+                ) { ok ->
+                    if (ok) {
+                        Toast.makeText(context, "已更新为「${form.name}」", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "更新失败，请重试", Toast.LENGTH_SHORT).show()
+                    }
+                }
                 editingPerson = null
-                Toast.makeText(context, "已更新为「$name」", Toast.LENGTH_SHORT).show()
             },
             onDismiss = { editingPerson = null }
         )
@@ -160,12 +221,7 @@ fun PeopleManagementScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.deletePerson(PersonEntity(
-                        id = personWithCount.id,
-                        name = personWithCount.name,
-                        contactIdentifier = personWithCount.contactIdentifier,
-                        avatarPath = personWithCount.avatarPath
-                    ))
+                    viewModel.deletePerson(personWithCount.toPersonEntity())
                     Toast.makeText(context, "已删除 ${personWithCount.name}", Toast.LENGTH_SHORT).show()
                     pendingDelete = null
                 }) {
@@ -184,13 +240,23 @@ fun PeopleManagementScreen(
 @Composable
 private fun PersonItem(
     personWithCount: PersonWithMemoryCount,
+    onClick: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val relationship = personWithCount.relationship?.takeIf { it.isNotBlank() }
+    val subtitle = buildString {
+        if (relationship != null) {
+            append(relationship)
+            append(" · ")
+        }
+        append("关联 ${personWithCount.memoryCount} 条记忆")
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .clickable(onClick = onClick)
+            .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         AvatarView(
@@ -205,7 +271,7 @@ private fun PersonItem(
                 style = MaterialTheme.typography.bodyLarge
             )
             Text(
-                text = "关联 ${personWithCount.memoryCount} 条记忆",
+                text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -228,121 +294,6 @@ private fun PersonItem(
     HorizontalDivider(
         modifier = Modifier.padding(start = 52.dp),
         color = MaterialTheme.colorScheme.surfaceVariant
-    )
-}
-
-@Composable
-private fun PersonInputDialog(
-    title: String,
-    initialName: String,
-    initialAvatarPath: String?,
-    onConfirm: (name: String, avatarPath: String?) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var name by remember(initialName) { mutableStateOf(initialName) }
-    // 未选新图时保留原头像；选中 Uri 后只在点击确认时复制落盘，取消不会产生孤立文件。
-    var avatarPath by remember(initialAvatarPath) { mutableStateOf(initialAvatarPath) }
-    var selectedUri by remember { mutableStateOf<android.net.Uri?>(null) }
-    var savingAvatar by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
-    val photoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri != null) {
-            // 先只记录 Uri 做预览，不立即落盘。
-            selectedUri = uri
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                // 头像：点击选图
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(androidx.compose.foundation.shape.CircleShape)
-                        .clickable(enabled = !savingAvatar) { photoPicker.launch("image/*") },
-                    contentAlignment = Alignment.Center
-                ) {
-                    val pickedUri = selectedUri
-                    if (pickedUri != null) {
-                        AsyncImage(
-                            model = pickedUri,
-                            contentDescription = "头像预览",
-                            modifier = Modifier.size(72.dp),
-                            contentScale = ContentScale.Crop
-                        )
-                    } else {
-                        AvatarView(
-                            name = name.ifBlank { "?" },
-                            imagePath = avatarPath?.takeIf { it.isNotBlank() },
-                            modifier = Modifier.size(72.dp)
-                        )
-                    }
-                }
-                Text(
-                    text = "点击头像更换",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-                if (!avatarPath.isNullOrBlank() || selectedUri != null) {
-                    TextButton(
-                        onClick = {
-                            selectedUri = null
-                            avatarPath = ""
-                        },
-                        enabled = !savingAvatar
-                    ) {
-                        Text("清除头像")
-                    }
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("姓名") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val uriToSave = selectedUri
-                    if (uriToSave == null) {
-                        onConfirm(name.trim(), avatarPath)
-                    } else if (!savingAvatar) {
-                        savingAvatar = true
-                        scope.launch {
-                            val saved = withContext(Dispatchers.IO) {
-                                runCatching { AttachmentStore.saveFromUri(context, uriToSave) }.getOrNull()
-                            }
-                            savingAvatar = false
-                            if (saved != null) {
-                                onConfirm(name.trim(), saved.path)
-                            } else {
-                                Toast.makeText(context, "头像处理失败，请重试", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
-                },
-                enabled = name.isNotBlank() && !savingAvatar
-            ) {
-                Text(if (savingAvatar) "处理中…" else "确认")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("取消")
-            }
-        }
     )
 }
 

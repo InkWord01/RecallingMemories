@@ -37,6 +37,7 @@ import com.recallingmemories.ui.share.ShareComposerScreen
 import com.recallingmemories.ui.onthistday.OnThisDayScreen
 import com.recallingmemories.ui.settings.NotificationSettingsScreen
 import com.recallingmemories.ui.people.PeopleManagementScreen
+import com.recallingmemories.ui.people.PersonDetailScreen
 import com.recallingmemories.ui.settings.AppLockSettingsScreen
 import com.recallingmemories.ui.settings.CloudSyncSettingsScreen
 import com.recallingmemories.ui.export.ExportScreen
@@ -55,6 +56,8 @@ fun AppNavGraph(intent: Intent? = null) {
     var showOnboarding by remember { mutableStateOf(onboardingService.needsToShow) }
     // 地图页发起“记录并自动定位”时递增，记录页消费后归零，避免返回记录页重复触发。
     var recordLocateSignal by remember { mutableStateOf(0) }
+    // 人物详情页发起“记录与 TA 的此刻”时携带人物 id，记录页预选后清空。
+    var recordPersonIdSignal by remember { mutableStateOf<String?>(null) }
 
     if (!privacyDecided) {
         PrivacyConsentScreen(
@@ -145,6 +148,8 @@ fun AppNavGraph(intent: Intent? = null) {
                 RecordScreen(
                     autoLocateSignal = recordLocateSignal,
                     onAutoLocateHandled = { recordLocateSignal = 0 },
+                    recordPersonIdSignal = recordPersonIdSignal,
+                    onRecordPersonHandled = { recordPersonIdSignal = null },
                     onNavigateToTimeline = {
                         navController.navigate(Screen.Timeline.route) {
                             popUpTo(Screen.Record.route) {
@@ -294,7 +299,34 @@ fun AppNavGraph(intent: Intent? = null) {
 
             composable(Screen.PeopleManagement.route) {
                 PeopleManagementScreen(
-                    onBackClick = { navController.popBackStack() }
+                    onBackClick = { navController.popBackStack() },
+                    onPersonClick = { personId ->
+                        navController.navigate(Screen.PersonDetail.createRoute(personId))
+                    }
+                )
+            }
+
+            composable(
+                route = Screen.PersonDetail.route,
+                arguments = listOf(navArgument("personId") { type = NavType.StringType })
+            ) { backStackEntry ->
+                val personId = backStackEntry.arguments?.getString("personId") ?: return@composable
+                PersonDetailScreen(
+                    personId = personId,
+                    onBackClick = { navController.popBackStack() },
+                    onMemoryClick = { memoryId ->
+                        navController.navigate(Screen.MemoryDetail.createRoute(memoryId))
+                    },
+                    onRecordWithPerson = { id ->
+                        recordPersonIdSignal = id
+                        navController.navigate(Screen.Record.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
                 )
             }
 

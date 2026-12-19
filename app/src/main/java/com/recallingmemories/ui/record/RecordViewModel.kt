@@ -207,6 +207,59 @@ class RecordViewModel @Inject constructor(
         }
     }
 
+    /**
+     * 人物详情页「记录与 TA 的此刻」进入时按 id 预选人物。
+     * 优先使用已加载列表，列表尚未就绪时回退查询仓库。
+     */
+    fun addPersonById(personId: String, onResult: (Boolean) -> Unit = {}) {
+        if (personId.isBlank()) {
+            onResult(false)
+            return
+        }
+        viewModelScope.launch {
+            val person = availablePeople.firstOrNull { it.id == personId }
+                ?: personRepository.getById(personId)
+            if (person != null) {
+                addPerson(person)
+                onResult(true)
+            } else {
+                onResult(false)
+            }
+        }
+    }
+
+    /**
+     * 记录页人物选择器内直接新建人物并选中。
+     * 若已存在同名人物则直接复用，避免重复建档；插入成功立即选中并持久化草稿。
+     */
+    fun createPersonAndSelect(name: String, onResult: (PersonEntity?) -> Unit = {}) {
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) {
+            onResult(null)
+            return
+        }
+        viewModelScope.launch {
+            val existing = availablePeople.firstOrNull { it.name.trim() == trimmed }
+            if (existing != null) {
+                addPerson(existing)
+                onResult(existing)
+                return@launch
+            }
+            val entity = PersonEntity(name = trimmed)
+            val ok = runCatching { personRepository.insert(entity) }.isSuccess
+            if (!ok) {
+                onResult(null)
+                return@launch
+            }
+            // 数据库 Flow 可能稍后才刷新，这里先同步更新本地列表，保证弹窗和快捷选择立即看到新人物。
+            if (availablePeople.none { it.id == entity.id }) {
+                availablePeople.add(entity)
+            }
+            addPerson(entity)
+            onResult(entity)
+        }
+    }
+
     fun addAttachmentFromUri(
         uri: Uri,
         context: Context,

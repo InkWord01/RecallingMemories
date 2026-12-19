@@ -10,7 +10,12 @@ data class PersonWithMemoryCount(
     val name: String,
     val contactIdentifier: String?,
     val avatarPath: String?,
-    val memoryCount: Int
+    val relationship: String?,
+    val birthday: String?,
+    val note: String?,
+    val memoryCount: Int,
+    /** 最近一条关联记忆的时间戳，用于「最近同行」排序；无关联记忆时为空。 */
+    val latestMemoryAt: Long?
 )
 
 @Dao
@@ -18,11 +23,17 @@ interface PersonDao {
     @Query("SELECT * FROM persons ORDER BY name ASC")
     fun getAll(): Flow<List<PersonEntity>>
 
+    @Query("SELECT * FROM persons WHERE id = :id")
+    fun observeById(id: String): Flow<PersonEntity?>
+
     @Query("""
-        SELECT p.id, p.name, p.contactIdentifier, p.avatarPath, COUNT(mpr.memoryId) as memoryCount 
-        FROM persons p 
-        LEFT JOIN memory_person_cross_ref mpr ON p.id = mpr.personId 
-        GROUP BY p.id 
+        SELECT p.id, p.name, p.contactIdentifier, p.avatarPath, p.relationship, p.birthday, p.note,
+               COUNT(mpr.memoryId) as memoryCount,
+               MAX(m.createdAt) as latestMemoryAt
+        FROM persons p
+        LEFT JOIN memory_person_cross_ref mpr ON p.id = mpr.personId
+        LEFT JOIN memories m ON m.id = mpr.memoryId
+        GROUP BY p.id
         ORDER BY p.name ASC
     """)
     fun getAllWithMemoryCount(): Flow<List<PersonWithMemoryCount>>

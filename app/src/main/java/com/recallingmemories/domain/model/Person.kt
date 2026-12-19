@@ -6,5 +6,8 @@ data class Person(
     val id: UUID = UUID.randomUUID(),
     val name: String = "",
     val contactIdentifier: String? = null,
-    val avatarPath: String? = null
+    val avatarPath: String? = null,
+    val relationship: String? = null,
+    val birthday: String? = null,
+    val note: String? = null
 )

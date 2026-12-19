@@ -30,6 +30,9 @@ class MemoryRepository @Inject constructor(
     suspend fun getByIdWithRelations(id: String): MemoryWithRelations? =
         memoryDao.getByIdWithRelations(id)
 
+    fun getMemoriesForPerson(personId: String): Flow<List<MemoryWithRelations>> =
+        memoryDao.getByPersonWithRelations(personId)
+
     fun getAll(): Flow<List<MemoryEntity>> =
         memoryDao.getAll()
 
