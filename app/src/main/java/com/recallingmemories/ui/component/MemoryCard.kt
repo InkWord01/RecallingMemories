@@ -9,20 +9,26 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.recallingmemories.domain.model.Memory
+import com.recallingmemories.domain.usecase.MemoryCardPolicy
 import com.recallingmemories.ui.theme.AppElevation
 import com.recallingmemories.ui.theme.AppSpacing
 import java.text.SimpleDateFormat
@@ -35,6 +41,7 @@ fun MemoryCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val summary = remember(memory) { MemoryCardPolicy.summarize(memory) }
     ElevatedCard(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
@@ -59,12 +66,32 @@ fun MemoryCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                memory.moodTag?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (summary.isFavorite) {
+                        Icon(
+                            imageVector = Icons.Default.Star,
+                            contentDescription = "已收藏",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                    summary.weatherText?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    summary.moodText?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
 
@@ -79,18 +106,13 @@ fun MemoryCard(
                 )
             }
 
-            val hasMeta = memory.locationName != null ||
-                memory.people.isNotEmpty() ||
-                memory.tags.isNotEmpty() ||
-                memory.attachments.isNotEmpty()
-
-            if (hasMeta) {
+            if (summary.hasMeta) {
                 Spacer(modifier = Modifier.height(AppSpacing.md))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
                     verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
                 ) {
-                    memory.locationName?.let { location ->
+                    summary.locationText?.let { location ->
                         InfoChip(
                             icon = Icons.Default.LocationOn,
                             text = location,
@@ -98,17 +120,15 @@ fun MemoryCard(
                         )
                     }
 
-                    if (memory.people.isNotEmpty()) {
-                        val names = memory.people.take(3).joinToString("、") { it.name }
-                        val suffix = if (memory.people.size > 3) "等${memory.people.size}人" else ""
+                    summary.peopleText?.let { people ->
                         InfoChip(
                             icon = Icons.Default.People,
-                            text = names + suffix,
+                            text = people,
                             contentDescription = "人物"
                         )
                     }
 
-                    memory.tags.take(3).forEach { tag ->
+                    summary.visibleTags.forEach { tag ->
                         InfoChip(
                             icon = Icons.AutoMirrored.Filled.Label,
                             text = tag,
@@ -116,10 +136,10 @@ fun MemoryCard(
                         )
                     }
 
-                    if (memory.attachments.isNotEmpty()) {
+                    summary.attachmentLabel?.let { label ->
                         InfoChip(
                             icon = Icons.Default.AttachFile,
-                            text = "${memory.attachments.size} 个附件",
+                            text = label,
                             contentDescription = "附件"
                         )
                     }
