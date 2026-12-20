@@ -128,9 +128,9 @@ private const val KEY_PROMPT_COLLAPSED_DAY = "collapsed_day"
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun RecordScreen(
-    onNavigateToTimeline: () -> Unit = {},
     onNavigateToSearch: () -> Unit = {},
     onShareMemory: (String) -> Unit = {},
+    onContinueEditMemory: (String) -> Unit = {},
     autoLocateSignal: Int = 0,
     onAutoLocateHandled: () -> Unit = {},
     recordPersonIdSignal: String? = null,
@@ -962,17 +962,17 @@ fun RecordScreen(
             Button(
                 onClick = {
                     viewModel.save(
-                        onSaved = {
+                        onSaved = { memoryId ->
                             scope.launch {
                                 snackbarHostState.currentSnackbarData?.dismiss()
                                 val result = snackbarHostState.showSnackbar(
-                                    message = "已保存到时光",
-                                    actionLabel = "查看",
+                                    message = "已保存到时光，可继续补充同一条记忆",
+                                    actionLabel = "继续补充",
                                     withDismissAction = true,
                                     duration = SnackbarDuration.Long
                                 )
                                 if (result == SnackbarResult.ActionPerformed) {
-                                    onNavigateToTimeline()
+                                    onContinueEditMemory(memoryId)
                                 }
                             }
                         },

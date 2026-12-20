@@ -194,20 +194,14 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
                     onRecordPersonHandled = { recordPersonIdSignal = null },
                     templateSignal = recordTemplateSignal,
                     onTemplateHandled = { recordTemplateSignal = null },
-                    onNavigateToTimeline = {
-                        navController.navigate(Screen.Timeline.route) {
-                            popUpTo(Screen.Record.route) {
-                                saveState = false
-                            }
-                            launchSingleTop = true
-                            restoreState = false
-                        }
-                    },
                     onNavigateToSearch = {
                         navController.navigate(Screen.Search.route)
                     },
                     onShareMemory = { memoryId ->
                         navController.navigate(Screen.ShareComposer.createRoute(memoryId))
+                    },
+                    onContinueEditMemory = { memoryId ->
+                        navController.navigate(Screen.MemoryEdit.createRoute(memoryId))
                     }
                 )
             }
