@@ -1,6 +1,8 @@
 package com.recallingmemories.ui.navigation
 
 import android.content.Intent
+import android.os.SystemClock
+import android.util.Log
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -103,6 +105,8 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
     val currentRoute = navBackStackEntry?.destination?.route
 
     val showBottomBar = currentRoute in tabs.map { it.route }
+    // 底部 Tab 点击节流：快速连点或页面切换动画期间忽略重复请求，避免重复压栈/恢复状态冲突导致闪退。
+    var lastTabClickAt by remember { mutableStateOf(0L) }
 
     // 解析启动/新 Intent 的 deep link（record | on-this-day | memory/{id} | search | random | about），
     // 来源：通知点击、桌面 widget 等；每次新的 Intent 事件只处理一次。
@@ -161,12 +165,21 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
                         tabs = tabs,
                         currentRoute = currentRoute,
                         onTabSelected = { tab ->
-                            navController.navigate(tab.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+                            val now = SystemClock.uptimeMillis()
+                            if (tab.route != currentRoute && now - lastTabClickAt >= 350L) {
+                                lastTabClickAt = now
+                                try {
+                                    navController.navigate(tab.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                } catch (e: IllegalStateException) {
+                                    // 页面切换途中偶发的导航状态竞争不应导致应用崩溃，记录后忽略本次点击。
+                                    Log.w("AppNavGraph", "Tab navigation ignored: ${tab.route}", e)
                                 }
-                                launchSingleTop = true
-                                restoreState = true
                             }
                         }
                     )
