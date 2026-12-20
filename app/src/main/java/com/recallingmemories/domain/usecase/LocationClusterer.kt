@@ -32,6 +32,21 @@ object LocationClusterer {
     fun unlocated(memories: List<Memory>): List<Memory> =
         memories.filter { !hasCoordinate(it) }.sortedByDescending { it.createdAt }
 
+    /** 在无地点记忆中按空白拆词搜索（全部词命中正文或原文字地点，忽略大小写）；空查询返回原列表。 */
+    fun searchUnlocated(memories: List<Memory>, query: String): List<Memory> {
+        val tokens = query.trim().lowercase(Locale.ROOT)
+            .split(Regex("\\s+"))
+            .filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return memories
+        return memories.filter { memory ->
+            val haystack = buildString {
+                append(memory.text)
+                memory.locationName?.let { append(" ").append(it) }
+            }.lowercase(Locale.ROOT)
+            tokens.all { haystack.contains(it) }
+        }
+    }
+
     /** 将带坐标的记忆聚合为地点列表，按记忆条数降序、地点名称升序排列。 */
     fun cluster(memories: List<Memory>): List<LocationGroup> {
         val buckets = mutableMapOf<String, MutableList<Memory>>()

@@ -94,6 +94,21 @@ class LocationClustererTest {
     }
 
     @Test
+    fun `searchUnlocated matches text and raw location case-insensitively`() {
+        val shanghai = memory("只有文字地点", "上海外滩", createdAt = 1_000L)
+        val dinner = memory("和朋友吃饭", null, createdAt = 2_000L)
+        val work = memory("写代码", "软件大道", createdAt = 3_000L)
+        val list = LocationClusterer.unlocated(listOf(shanghai, dinner, work))
+
+        assertEquals(list, LocationClusterer.searchUnlocated(list, "   "))
+        assertEquals(listOf(dinner), LocationClusterer.searchUnlocated(list, "吃饭"))
+        assertEquals(listOf(shanghai), LocationClusterer.searchUnlocated(list, "上海"))
+        assertEquals(listOf(dinner), LocationClusterer.searchUnlocated(list, "朋友 吃饭"))
+        assertTrue(LocationClusterer.searchUnlocated(list, "上海 吃饭").isEmpty())
+        assertTrue(LocationClusterer.searchUnlocated(list, "不存在").isEmpty())
+    }
+
+    @Test
     fun `normalizeEditableName trims collapses whitespace and rejects blank`() {
         assertEquals("南京 玄武湖", LocationClusterer.normalizeEditableName("  南京   玄武湖  "))
         assertEquals("玄武湖", LocationClusterer.normalizeEditableName("玄武湖"))

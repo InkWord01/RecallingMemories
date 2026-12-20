@@ -7,6 +7,7 @@ import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -261,6 +263,7 @@ fun MapScreen(
                     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 }
             },
+            onMemoryClick = onMemoryClick,
             onDismiss = { showUnlocatedSheet = false }
         )
     }
@@ -1123,8 +1126,13 @@ private fun UnlocatedMemoriesSheet(
     backfillingId: String?,
     onRequestPermission: () -> Unit,
     onBackfill: (Memory) -> Unit,
+    onMemoryClick: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val displayedMemories = remember(memories, query) {
+        LocationClusterer.searchUnlocated(memories, query)
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.background
@@ -1176,6 +1184,26 @@ private fun UnlocatedMemoriesSheet(
             }
 
             Spacer(modifier = Modifier.height(14.dp))
+            if (memories.isNotEmpty()) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("搜索无地点记忆的文字或原地点") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Default.Clear, contentDescription = "清除无地点搜索")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+            }
             if (memories.isEmpty()) {
                 Text(
                     text = "所有记忆都已经有地点了 🎉",
@@ -1186,9 +1214,33 @@ private fun UnlocatedMemoriesSheet(
                         .fillMaxWidth()
                         .padding(vertical = 24.dp)
                 )
+            } else if (displayedMemories.isEmpty()) {
+                Text(
+                    text = "没有匹配「${query.trim()}」的无地点记忆",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 18.dp)
+                )
+                TextButton(
+                    onClick = { query = "" },
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) {
+                    Text("清除搜索")
+                }
             } else {
+                if (query.isNotBlank()) {
+                    Text(
+                        text = "找到 ${displayedMemories.size} 条 · 共 ${memories.size} 条无地点记忆",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
                 val timeFormat = SimpleDateFormat("yyyy年M月d日 HH:mm", Locale.CHINA)
-                memories.forEach { memory ->
+                displayedMemories.forEach { memory ->
                     val id = memory.id.toString()
                     val loading = backfillingId == id
                     Surface(
@@ -1197,11 +1249,37 @@ private fun UnlocatedMemoriesSheet(
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
-                            Text(
-                                text = timeFormat.format(memory.createdAt),
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = timeFormat.format(memory.createdAt),
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (memory.isFavorite) {
+                                    Icon(
+                                        imageVector = Icons.Default.Star,
+                                        contentDescription = "已收藏",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                }
+                                Text(
+                                    text = "去详情手动选点 ›",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .clickable {
+                                            onDismiss()
+                                            onMemoryClick(id)
+                                        }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
+                            }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = memory.text.ifBlank { "（无文字内容）" },
