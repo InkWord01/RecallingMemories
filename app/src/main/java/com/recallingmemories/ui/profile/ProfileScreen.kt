@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Info
@@ -83,6 +84,7 @@ fun ProfileScreen(
     onThemeSettingsClick: () -> Unit = {},
     onAppLockClick: () -> Unit = {},
     onFavoritesClick: () -> Unit = {},
+    onMonthlyReportClick: (Int, Int) -> Unit = { _, _ -> },
     onSearchClick: (() -> Unit)? = null,
     onUpcomingBirthdayClick: (String) -> Unit = { onPeopleManagementClick() },
     onThisDayViewModel: OnThisDayViewModel = hiltViewModel(),
@@ -94,7 +96,8 @@ fun ProfileScreen(
     val onThisDayCount by onThisDayViewModel.todayMatchCount.collectAsState()
     val peopleCount by peopleViewModel.people.collectAsState()
     val appLockConfig by appLockViewModel.config.collectAsState()
-    val favoriteCount by profileViewModel.favoriteCount.collectAsState()
+    val summary by profileViewModel.summary.collectAsState()
+    val today = remember { LocalDate.now() }
     val nextBirthday = remember(peopleCount) {
         BirthdayPolicy.nextReminder(
             peopleCount.map { BirthdayPerson(it.id, it.name, it.birthday) },
@@ -139,8 +142,22 @@ fun ProfileScreen(
                     icon = Icons.Default.Star,
                     title = "我的收藏",
                     subtitle = "快速重温标记为收藏的记忆",
-                    status = if (favoriteCount > 0) "${favoriteCount}条" else null,
+                    status = if (summary.favoriteCount > 0) "${summary.favoriteCount}条" else null,
                     onClick = onFavoritesClick
+                )
+
+                SettingsDivider()
+
+                SettingsRow(
+                    icon = Icons.Default.DateRange,
+                    title = "本月回忆报告",
+                    subtitle = if (summary.totalCount == 0) {
+                        "记录第一条回忆后生成专属月报"
+                    } else {
+                        "${today.monthValue} 月概览 · 今年 ${summary.currentYearCount} 条 · 最长连续 ${summary.longestStreak} 天"
+                    },
+                    status = if (summary.currentMonthCount > 0) "${summary.currentMonthCount}条" else null,
+                    onClick = { onMonthlyReportClick(today.year, today.monthValue) }
                 )
 
                 if (nextBirthday != null) {

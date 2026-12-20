@@ -314,6 +314,9 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
                     onThemeSettingsClick = { navController.navigate(Screen.ThemeSettings.route) },
                     onAppLockClick = { navController.navigate(Screen.AppLockSettings.route) },
                     onFavoritesClick = { navController.navigate(Screen.Favorites.route) },
+                    onMonthlyReportClick = { year, month ->
+                        navController.navigate(Screen.Report.createRoute(year, month))
+                    },
                     onSearchClick = { navController.navigate(Screen.Search.route) }
                 )
             }
