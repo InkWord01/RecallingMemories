@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -122,6 +123,10 @@ fun SearchScreen(
         selected = selectedIds,
         visibleIds = results.map { it.id.toString() }
     )
+    val allSelectedFavorite = SearchSelectionPolicy.allFavorite(
+        selected = selectedIds,
+        favoriteIds = results.filter { it.isFavorite }.map { it.id.toString() }.toSet()
+    )
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
 
@@ -176,6 +181,26 @@ fun SearchScreen(
                     if (selectionMode) {
                         TextButton(onClick = viewModel::toggleSelectAllVisible) {
                             Text(if (allVisibleSelected) "取消全选" else "全选")
+                        }
+                        IconButton(
+                            onClick = {
+                                val favorite = !allSelectedFavorite
+                                viewModel.setFavoriteSelected(favorite) { success, updated ->
+                                    val message = when {
+                                        !success -> "操作失败，请重试"
+                                        updated == 0 -> if (favorite) "所选记忆已全部收藏" else "所选记忆均未收藏"
+                                        favorite -> "已收藏 $updated 条记忆"
+                                        else -> "已取消收藏 $updated 条记忆"
+                                    }
+                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            enabled = selectedIds.isNotEmpty()
+                        ) {
+                            Icon(
+                                imageVector = if (allSelectedFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                                contentDescription = if (allSelectedFavorite) "取消收藏所选" else "收藏所选"
+                            )
                         }
                         TextButton(
                             onClick = { showBatchTagDialog = true },

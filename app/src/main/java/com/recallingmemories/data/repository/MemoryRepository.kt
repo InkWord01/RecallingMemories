@@ -53,6 +53,26 @@ class MemoryRepository @Inject constructor(
         refreshWidgetSafely()
     }
 
+    /**
+     * 在单个事务内批量收藏/取消收藏，只计入状态实际变化的条数；完成后统一刷新一次小组件。
+     */
+    suspend fun setFavoriteForMemories(memoryIds: Collection<String>, isFavorite: Boolean): Int {
+        if (memoryIds.isEmpty()) return 0
+        val updatedCount = database.withTransaction {
+            var updated = 0
+            memoryIds.distinct().forEach { id ->
+                val entity = memoryDao.getById(id) ?: return@forEach
+                if (entity.isFavorite != isFavorite) {
+                    memoryDao.updateFavorite(entity.id, isFavorite)
+                    updated++
+                }
+            }
+            updated
+        }
+        if (updatedCount > 0) refreshWidgetSafely()
+        return updatedCount
+    }
+
     /** 仅更新一条记忆的地点字段，保留人物/附件等既有关系不变。 */
     suspend fun updateLocation(
         id: String,

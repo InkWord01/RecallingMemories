@@ -28,4 +28,11 @@ class SearchSelectionPolicyTest {
         assertFalse(SearchSelectionPolicy.allSelected(setOf("a"), listOf("a", "b")))
         assertFalse(SearchSelectionPolicy.allSelected(emptySet(), emptyList()))
     }
+
+    @Test
+    fun allFavorite_requiresNonEmptySelectionAndEveryIdFavorited() {
+        assertTrue(SearchSelectionPolicy.allFavorite(setOf("a", "b"), setOf("a", "b", "c")))
+        assertFalse(SearchSelectionPolicy.allFavorite(setOf("a", "b"), setOf("a")))
+        assertFalse(SearchSelectionPolicy.allFavorite(emptySet(), setOf("a")))
+    }
 }

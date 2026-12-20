@@ -16,4 +16,8 @@ object SearchSelectionPolicy {
         if (visibleIds.isEmpty()) return false
         return visibleIds.all { it in selected }
     }
+
+    /** 已选项是否全部已收藏；无选中项时按未全部收藏处理，批量按钮默认执行收藏。 */
+    fun allFavorite(selected: Set<String>, favoriteIds: Set<String>): Boolean =
+        selected.isNotEmpty() && selected.all { it in favoriteIds }
 }

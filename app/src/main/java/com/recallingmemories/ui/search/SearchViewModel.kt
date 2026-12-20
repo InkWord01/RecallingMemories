@@ -267,6 +267,26 @@ class SearchViewModel @Inject constructor(
         }
     }
 
+    /** 批量收藏/取消收藏已选记忆；有变化时退出多选并回调实际变化条数。 */
+    fun setFavoriteSelected(favorite: Boolean, onResult: (success: Boolean, updatedCount: Int) -> Unit = { _, _ -> }) {
+        val ids = _selectedIds.value.toList()
+        if (ids.isEmpty()) {
+            onResult(false, 0)
+            return
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { memoryRepository.setFavoriteForMemories(ids, favorite) }
+            }
+            val updated = result.getOrDefault(0)
+            if (updated > 0) {
+                _selectedIds.value = emptySet()
+                _selectionMode.value = false
+            }
+            onResult(result.isSuccess, updated)
+        }
+    }
+
     /** 批量为已选记忆追加同一标签；全部已包含该标签时仍保留多选便于继续操作。 */
     fun addTagToSelected(rawTag: String, onResult: (success: Boolean, updatedCount: Int) -> Unit = { _, _ -> }) {
         val tag = TagOperations.normalizeTag(rawTag)
