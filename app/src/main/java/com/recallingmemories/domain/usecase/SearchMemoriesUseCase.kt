@@ -11,6 +11,7 @@ class SearchMemoriesUseCase @Inject constructor() {
         personIds: Set<String> = emptySet(),
         moodTag: String? = null,
         moodTags: Set<String> = emptySet(),
+        tags: Set<String> = emptySet(),
         locationName: String? = null,
         requireAttachments: Boolean = false,
         requireLocation: Boolean = false,
@@ -23,7 +24,9 @@ class SearchMemoriesUseCase @Inject constructor() {
             addAll(moodTags.filter { it.isNotBlank() })
         }
 
-        // 同维度内 OR（多个心情/多个人物任一命中），不同维度之间 AND（逐项过滤）。
+        val selectedTags = tags.filter { it.isNotBlank() }.toSet()
+
+        // 同维度内 OR（多个心情/多个人物/多个标签任一命中），不同维度之间 AND（逐项过滤）。
         val filtered = memories.filter { memory ->
             if (tokens.isNotEmpty()) {
                 val haystack = buildString {
@@ -42,6 +45,7 @@ class SearchMemoriesUseCase @Inject constructor() {
             }
 
             if (selectedMoods.isNotEmpty() && memory.moodTag !in selectedMoods) return@filter false
+            if (selectedTags.isNotEmpty() && memory.tags.none { it in selectedTags }) return@filter false
             locationName?.let { if (memory.locationName != it) return@filter false }
 
             if (requireAttachments && memory.attachments.isEmpty()) return@filter false

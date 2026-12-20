@@ -111,6 +111,7 @@ fun SearchScreen(
     val sortOrder by viewModel.sortOrder.collectAsState()
     val moodOptions by viewModel.moodOptions.collectAsState()
     val peopleOptions by viewModel.peopleOptions.collectAsState()
+    val tagOptions by viewModel.tagOptions.collectAsState()
     val history by viewModel.history.collectAsState()
     val savedSearches by viewModel.savedSearches.collectAsState()
     val selectionMode by viewModel.selectionMode.collectAsState()
@@ -133,6 +134,7 @@ fun SearchScreen(
         when {
             keyword.isNotEmpty() -> keyword.take(20)
             filters.moodTags.isNotEmpty() -> filters.moodTags.joinToString("、").take(20)
+            filters.tags.isNotEmpty() -> "标签 · ${filters.tags.joinToString("、")}".take(20)
             filters.requireAttachments -> "含照片的搜索"
             filters.requireLocation -> "有地点的搜索"
             filters.datePreset != SearchDatePreset.ALL -> filters.datePreset.label
@@ -229,11 +231,13 @@ fun SearchScreen(
                 filters = filters,
                 moodOptions = moodOptions,
                 peopleOptions = peopleOptions,
+                tagOptions = tagOptions,
                 onToggleAttachments = viewModel::toggleAttachments,
                 onToggleLocation = viewModel::toggleLocation,
                 onToggleDatePreset = viewModel::toggleDatePreset,
                 onToggleMood = viewModel::toggleMood,
                 onTogglePerson = viewModel::togglePerson,
+                onToggleTag = viewModel::toggleTag,
                 onClearFilters = viewModel::clearFilters
             )
 
@@ -472,11 +476,13 @@ private fun SearchFilterBar(
     filters: SearchFilters,
     moodOptions: List<String>,
     peopleOptions: List<Person>,
+    tagOptions: List<String>,
     onToggleAttachments: () -> Unit,
     onToggleLocation: () -> Unit,
     onToggleDatePreset: (SearchDatePreset) -> Unit,
     onToggleMood: (String) -> Unit,
     onTogglePerson: (String) -> Unit,
+    onToggleTag: (String) -> Unit,
     onClearFilters: () -> Unit
 ) {
     Column(
@@ -526,7 +532,7 @@ private fun SearchFilterBar(
             }
         }
 
-        if (moodOptions.isNotEmpty() || peopleOptions.isNotEmpty()) {
+        if (moodOptions.isNotEmpty() || peopleOptions.isNotEmpty() || tagOptions.isNotEmpty()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -535,6 +541,13 @@ private fun SearchFilterBar(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                tagOptions.forEach { tag ->
+                    SearchFilterChip(
+                        selected = filters.tags.contains(tag),
+                        label = "标签 · $tag",
+                        onClick = { onToggleTag(tag) }
+                    )
+                }
                 moodOptions.forEach { mood ->
                     SearchFilterChip(
                         selected = filters.moodTags.contains(mood),
@@ -1003,6 +1016,9 @@ private fun savedSearchSummary(saved: SavedSearch, people: List<Person>): String
                 people.firstOrNull { it.id.toString() == id }?.name
             }
             add(if (names.isEmpty()) "人物 ${saved.filters.personIds.size} 位" else "人物 ${names.joinToString("、")}")
+        }
+        if (saved.filters.tags.isNotEmpty()) {
+            add("标签 ${saved.filters.tags.joinToString("、")}")
         }
         if (saved.filters.requireAttachments) add("含照片")
         if (saved.filters.requireLocation) add("有地点")

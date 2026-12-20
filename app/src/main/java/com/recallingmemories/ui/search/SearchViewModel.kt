@@ -62,6 +62,10 @@ class SearchViewModel @Inject constructor(
     private val _peopleOptions = MutableStateFlow<List<Person>>(emptyList())
     val peopleOptions: StateFlow<List<Person>> = _peopleOptions.asStateFlow()
 
+    /** 可筛选的标签列表（来自全部记忆，去重排序）。 */
+    private val _tagOptions = MutableStateFlow<List<String>>(emptyList())
+    val tagOptions: StateFlow<List<String>> = _tagOptions.asStateFlow()
+
     /** 搜索结果多选批量操作状态。 */
     private val _selectionMode = MutableStateFlow(false)
     val selectionMode: StateFlow<Boolean> = _selectionMode.asStateFlow()
@@ -85,6 +89,10 @@ class SearchViewModel @Inject constructor(
                 _peopleOptions.value = mapped.flatMap { it.people }
                     .distinctBy { it.id }
                     .sortedBy { it.name }
+                _tagOptions.value = mapped.flatMap { it.tags }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .sorted()
                 // 数据变化时刷新当前条件的结果，避免新增/删除记忆后搜索列表过期。
                 if (hasActiveQuery()) scheduleSearch(debounceMs = 0)
             }
@@ -126,6 +134,12 @@ class SearchViewModel @Inject constructor(
         val current = _filters.value.personIds
         val next = if (personId in current) current - personId else current + personId
         updateFilters(_filters.value.copy(personIds = next))
+    }
+
+    fun toggleTag(tag: String) {
+        val current = _filters.value.tags
+        val next = if (tag in current) current - tag else current + tag
+        updateFilters(_filters.value.copy(tags = next))
     }
 
     fun toggleDatePreset(preset: SearchDatePreset) {
@@ -303,6 +317,7 @@ class SearchViewModel @Inject constructor(
                     keyword = keywordSnapshot,
                     personIds = filtersSnapshot.personIds,
                     moodTags = filtersSnapshot.moodTags,
+                    tags = filtersSnapshot.tags,
                     requireAttachments = filtersSnapshot.requireAttachments,
                     requireLocation = filtersSnapshot.requireLocation,
                     dateRange = SearchDateRangePolicy.rangeFor(filtersSnapshot.datePreset),

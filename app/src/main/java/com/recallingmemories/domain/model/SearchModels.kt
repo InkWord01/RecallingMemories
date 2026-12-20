@@ -20,13 +20,15 @@ enum class SearchSortOrder(val label: String) {
 data class SearchFilters(
     val moodTags: Set<String> = emptySet(),
     val personIds: Set<String> = emptySet(),
+    /** 标签筛选，同维度内 OR（任一标签命中），与心情/人物等其他维度 AND。 */
+    val tags: Set<String> = emptySet(),
     val requireAttachments: Boolean = false,
     val requireLocation: Boolean = false,
     val datePreset: SearchDatePreset = SearchDatePreset.ALL
 ) {
-    /** 已选筛选数量：每个已选心情/人物各计 1 项，其余开关与时间范围各计 1 项。 */
+    /** 已选筛选数量：每个已选心情/人物/标签各计 1 项，其余开关与时间范围各计 1 项。 */
     val activeCount: Int
-        get() = moodTags.size + personIds.size + listOf(
+        get() = moodTags.size + personIds.size + tags.size + listOf(
             requireAttachments,
             requireLocation,
             datePreset != SearchDatePreset.ALL
