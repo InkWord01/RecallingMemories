@@ -13,6 +13,7 @@ enum class SearchSortOrder(val label: String) {
     /** 关键词相关度，用于纯逻辑默认排序与已有调用方兼容。 */
     RELEVANCE("相关度"),
     NEWEST("最新优先"),
+    FAVORITES_FIRST("收藏优先"),
     OLDEST("最早优先"),
     MOST_ATTACHMENTS("最多附件")
 }

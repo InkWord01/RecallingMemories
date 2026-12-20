@@ -2,9 +2,11 @@ package com.recallingmemories.domain.usecase
 
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.model.SearchFilters
+import com.recallingmemories.domain.model.SearchSortOrder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Date
 import java.util.UUID
 
 class FavoriteFilterTest {
@@ -37,6 +39,21 @@ class FavoriteFilterTest {
             favoritesOnly = true
         )
         assertEquals(listOf("a"), result.map { it.text })
+    }
+
+    @Test
+    fun favoritesFirstSort_placesFavoritesBeforeNewerNormalMemories() {
+        val memories = listOf(
+            Memory(id = UUID.randomUUID(), text = "普通较新", isFavorite = false, createdAt = Date(4_000L)),
+            Memory(id = UUID.randomUUID(), text = "收藏较早", isFavorite = true, createdAt = Date(1_000L)),
+            Memory(id = UUID.randomUUID(), text = "普通较早", isFavorite = false, createdAt = Date(2_000L)),
+            Memory(id = UUID.randomUUID(), text = "收藏较新", isFavorite = true, createdAt = Date(3_000L))
+        )
+        val result = SearchMemoriesUseCase()(
+            memories = memories,
+            sortOrder = SearchSortOrder.FAVORITES_FIRST
+        )
+        assertEquals(listOf("收藏较新", "收藏较早", "普通较新", "普通较早"), result.map { it.text })
     }
 
     @Test

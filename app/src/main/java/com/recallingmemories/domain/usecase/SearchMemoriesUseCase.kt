@@ -67,6 +67,10 @@ class SearchMemoriesUseCase @Inject constructor() {
                     .thenByDescending { it.createdAt.time }
             )
             SearchSortOrder.NEWEST -> filtered.sortedByDescending { it.createdAt.time }
+            SearchSortOrder.FAVORITES_FIRST -> filtered.sortedWith(
+                compareByDescending<Memory> { it.isFavorite }
+                    .thenByDescending { it.createdAt.time }
+            )
             SearchSortOrder.OLDEST -> filtered.sortedBy { it.createdAt.time }
             SearchSortOrder.MOST_ATTACHMENTS -> filtered.sortedWith(
                 compareByDescending<Memory> { it.attachments.size }

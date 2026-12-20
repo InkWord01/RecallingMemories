@@ -141,6 +141,7 @@ fun SearchScreen(
     var showBatchTagDialog by rememberSaveable { mutableStateOf(false) }
 
     val hasConditions = query.isNotBlank() || filters.isActive
+    val isFavoritesEntry = initialFavoritesOnly && filters.favoritesOnly && query.isBlank()
     val defaultSaveName = remember(query, filters) {
         val keyword = query.trim()
         when {
@@ -166,7 +167,7 @@ fun SearchScreen(
                             style = MaterialTheme.typography.titleMedium
                         )
                     } else {
-                        Text("搜索")
+                        Text(if (isFavoritesEntry) "我的收藏" else "搜索")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -352,9 +353,11 @@ fun SearchScreen(
 
                 hasSearched -> {
                     EmptyStateView(
-                        icon = Icons.Default.Search,
-                        title = "没有找到相关记忆",
-                        message = if (filters.isActive) {
+                        icon = Icons.Default.Star,
+                        title = if (isFavoritesEntry) "还没有收藏的记忆" else "没有找到相关记忆",
+                        message = if (isFavoritesEntry) {
+                            "在记忆详情右上角点击星标，就能把值得反复回味的瞬间收藏到这里"
+                        } else if (filters.isActive) {
                             "换个关键词，或清除部分筛选条件再试试"
                         } else {
                             "换个关键词试试，或检查是否输入了错别字"
@@ -655,6 +658,7 @@ private fun SearchSortBar(
         )
         listOf(
             SearchSortOrder.NEWEST,
+            SearchSortOrder.FAVORITES_FIRST,
             SearchSortOrder.OLDEST,
             SearchSortOrder.MOST_ATTACHMENTS
         ).forEach { option ->
