@@ -19,6 +19,7 @@ import android.text.TextUtils
 import android.util.Log
 import com.recallingmemories.domain.model.ExportContentOptions
 import com.recallingmemories.domain.model.Memory
+import com.recallingmemories.domain.model.WeatherOptions
 import com.recallingmemories.domain.usecase.ExportPolicy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -828,6 +829,7 @@ class PdfExporter @Inject constructor(
 
     private fun buildMetaLine(memory: Memory): String {
         val parts = buildList {
+            WeatherOptions.fromCode(memory.weatherIcon)?.let { add("天气：${it.label}") }
             memory.moodTag?.takeIf { it.isNotBlank() }?.let { add(it) }
             memory.locationName?.takeIf { it.isNotBlank() }?.let { add("地点：$it") }
             if (memory.people.isNotEmpty()) {

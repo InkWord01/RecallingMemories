@@ -4,6 +4,7 @@ import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.ExportContentOptions
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.model.Person
+import com.recallingmemories.domain.model.WeatherOptions
 import com.recallingmemories.domain.usecase.ExportPolicy
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -116,6 +117,15 @@ class JsonExporter @Inject constructor() {
         appendLine("$indent  \"createdAt\": ${jsonString(isoFormat.format(memory.createdAt))},")
         appendLine("$indent  \"createdAtMillis\": ${memory.createdAt.time},")
         appendLine("$indent  \"moodTag\": ${nullableJsonString(memory.moodTag)},")
+        val weather = WeatherOptions.fromCode(memory.weatherIcon)?.let { option ->
+            buildString {
+                append("{")
+                append("\"code\": ${jsonString(option.code)}, ")
+                append("\"label\": ${jsonString(option.label)}")
+                append("}")
+            }
+        }
+        appendLine("$indent  \"weather\": ${weather ?: "null"},")
         appendLine("$indent  \"tags\": [${memory.tags.joinToString(", ") { jsonString(it) }}],")
         appendLine("$indent  \"isFavorite\": ${memory.isFavorite},")
 

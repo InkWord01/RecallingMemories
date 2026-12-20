@@ -25,6 +25,7 @@ class JsonExporterTest {
             latitude = 36.06,
             longitude = 120.31,
             moodTag = "平静",
+            weatherIcon = "sunny",
             tags = listOf("旅行", "海边"),
             people = listOf(Person(name = "小明")),
             attachments = listOf(
@@ -48,6 +49,8 @@ class JsonExporterTest {
 
         val item = root.getAsJsonArray("memories")[0].asJsonObject
         assertEquals("海边的\"一天\"\n很安静", item.get("text").asString)
+        assertEquals("sunny", item.getAsJsonObject("weather").get("code").asString)
+        assertEquals("晴", item.getAsJsonObject("weather").get("label").asString)
         assertEquals("青岛 · 栈桥", item.get("location").asJsonObject.get("name").asString)
         assertEquals("小明", item.getAsJsonArray("people")[0].asJsonObject.get("name").asString)
         val attachments = item.getAsJsonArray("attachments")
@@ -131,6 +134,23 @@ class JsonExporterTest {
         assertEquals(1000, root.get("stats").asJsonObject.get("memoryCount").asInt)
         assertEquals(1000, root.getAsJsonArray("memories").size())
         assertTrue(json.length < 2_000_000)
+    }
+
+    @Test
+    fun exportsWeatherInJsonAndMarkdownAndIgnoresUnknownCodes() {
+        val sunny = Memory(text = "晴天散步", weatherIcon = "sunny")
+        val unknown = Memory(text = "未知天气", weatherIcon = "storm-code")
+
+        val root = JsonParser.parseString(exporter.export(listOf(sunny, unknown))).asJsonObject
+        val sunnyItem = root.getAsJsonArray("memories")[0].asJsonObject
+        assertEquals("sunny", sunnyItem.getAsJsonObject("weather").get("code").asString)
+        assertEquals("晴", sunnyItem.getAsJsonObject("weather").get("label").asString)
+        val unknownItem = root.getAsJsonArray("memories")[1].asJsonObject
+        assertTrue(unknownItem.get("weather").isJsonNull)
+
+        val markdown = MarkdownExporter().export(listOf(sunny, unknown))
+        assertTrue(markdown.contains("- 天气：☀️ 晴"))
+        assertFalse(markdown.contains("storm-code"))
     }
 
     @Test

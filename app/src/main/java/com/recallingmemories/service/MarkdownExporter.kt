@@ -2,6 +2,7 @@ package com.recallingmemories.service
 
 import com.recallingmemories.domain.model.ExportContentOptions
 import com.recallingmemories.domain.model.Memory
+import com.recallingmemories.domain.model.WeatherOptions
 import com.recallingmemories.domain.usecase.ExportPolicy
 import com.recallingmemories.domain.usecase.VideoAttachmentPolicy
 import java.text.SimpleDateFormat
@@ -40,6 +41,10 @@ class MarkdownExporter @Inject constructor() {
                 if (memory.text.isNotEmpty()) {
                     sb.appendLine(memory.text)
                     sb.appendLine()
+                }
+
+                WeatherOptions.fromCode(memory.weatherIcon)?.let {
+                    sb.appendLine("- 天气：${it.displayText}")
                 }
 
                 memory.locationName?.let {
