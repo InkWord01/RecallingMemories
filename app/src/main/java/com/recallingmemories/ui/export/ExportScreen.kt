@@ -71,6 +71,18 @@ fun ExportScreen(
     val startDate by viewModel.startDate.collectAsState()
     val endDate by viewModel.endDate.collectAsState()
     val contentOptions by viewModel.contentOptions.collectAsState()
+    val exportPreview by viewModel.exportPreview.collectAsState()
+    val invalidDateRange = startDate?.let { start -> endDate?.let { end -> start > end } } == true
+    val previewDetails = remember(exportPreview, contentOptions) {
+        val preview = exportPreview ?: return@remember ""
+        buildList {
+            if (contentOptions.favoritesOnly) add("收藏 ${preview.favoriteCount} 条")
+            if (contentOptions.includePhotos) add("照片/视频 ${preview.visualCount} 个")
+            if (contentOptions.includeAudio) add("语音 ${preview.audioCount} 段")
+            if (contentOptions.includePeople) add("含人物 ${preview.peopleMemoryCount} 条")
+            if (contentOptions.includeLocation) add("含地点 ${preview.locationMemoryCount} 条")
+        }.joinToString(" · ").ifEmpty { "仅文字、日期、心情与标签" }
+    }
     val context = LocalContext.current
     val dateFmt = remember { java.text.SimpleDateFormat("yyyy/M/d", Locale.CHINA) }
 
@@ -213,11 +225,50 @@ fun ExportScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp)
             )
+            val preview = exportPreview
+            val canExport = !isExporting && preview != null && preview.memoryCount > 0
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    Text(
+                        text = when {
+                            invalidDateRange -> "起始日期晚于结束日期，请调整导出范围"
+                            preview == null -> "正在统计可导出的记忆…"
+                            preview.memoryCount == 0 -> "当前筛选条件下没有可导出的记忆"
+                            else -> buildString {
+                                append("将导出 ${preview.memoryCount} 条记忆")
+                                if (!contentOptions.favoritesOnly && preview.favoriteCount > 0) {
+                                    append("（其中收藏 ${preview.favoriteCount} 条）")
+                                }
+                            }
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (invalidDateRange || (preview != null && preview.memoryCount == 0)) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
+                    )
+                    if (!invalidDateRange && preview != null && preview.memoryCount > 0 && previewDetails.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = previewDetails,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
             Text(
                 text = "视频随「照片/视频」包含：本地备份会打包视频原文件，JSON/Markdown 记录视频信息与时长；视频体积可能较大，请预留足够存储空间。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp)
+                modifier = Modifier.padding(top = 6.dp)
             )
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -228,7 +279,7 @@ fun ExportScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp),
-                enabled = !isExporting,
+                enabled = canExport,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary
                 )
@@ -245,14 +296,14 @@ fun ExportScreen(
                 OutlinedButton(
                     onClick = { viewModel.exportMarkdown() },
                     modifier = Modifier.weight(1f),
-                    enabled = !isExporting
+                    enabled = canExport
                 ) {
                     Text("导出 Markdown")
                 }
                 OutlinedButton(
                     onClick = { viewModel.exportJson() },
                     modifier = Modifier.weight(1f),
-                    enabled = !isExporting
+                    enabled = canExport
                 ) {
                     Text("导出 JSON")
                 }

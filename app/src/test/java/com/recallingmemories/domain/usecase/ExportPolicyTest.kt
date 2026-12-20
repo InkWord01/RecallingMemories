@@ -71,6 +71,88 @@ class ExportPolicyTest {
     }
 
     @Test
+    fun filterByDateRange_isInclusiveAndSupportsOpenEnds() {
+        val memories = listOf(
+            Memory(text = "早", createdAt = Date(1_000L)),
+            Memory(text = "中", createdAt = Date(2_000L)),
+            Memory(text = "晚", createdAt = Date(3_000L))
+        )
+
+        assertEquals(
+            listOf("中", "晚"),
+            ExportPolicy.filterByDateRange(memories, 2_000L, 3_000L).map { it.text }
+        )
+        assertEquals(
+            listOf("早", "中"),
+            ExportPolicy.filterByDateRange(memories, null, 2_000L).map { it.text }
+        )
+        assertEquals(
+            listOf("中", "晚"),
+            ExportPolicy.filterByDateRange(memories, 2_000L, null).map { it.text }
+        )
+        assertTrue(ExportPolicy.filterByDateRange(memories, 3_000L, 2_000L).isEmpty())
+        assertEquals(3, ExportPolicy.filterByDateRange(memories, null, null).size)
+    }
+
+    @Test
+    fun previewReflectsFavoritesContentOptionsAndCounts() {
+        val favorite = Memory(
+            text = "收藏",
+            createdAt = Date(1_000L),
+            isFavorite = true,
+            locationName = "南京",
+            people = listOf(com.recallingmemories.domain.model.Person(name = "小明")),
+            attachments = listOf(
+                Attachment(kind = Attachment.Kind.PHOTO, path = "p.jpg"),
+                Attachment(kind = Attachment.Kind.VIDEO, path = "v.mp4"),
+                Attachment(kind = Attachment.Kind.AUDIO, path = "a.m4a")
+            )
+        )
+        val normal = Memory(
+            text = "普通",
+            createdAt = Date(2_000L),
+            attachments = listOf(Attachment(kind = Attachment.Kind.AUDIO, path = "b.m4a"))
+        )
+
+        val all = ExportPolicy.preview(
+            listOf(favorite, normal),
+            ExportContentOptions()
+        )
+        assertEquals(2, all.memoryCount)
+        assertEquals(1, all.favoriteCount)
+        assertEquals(2, all.visualCount)
+        assertEquals(2, all.audioCount)
+        assertEquals(1, all.peopleMemoryCount)
+        assertEquals(1, all.locationMemoryCount)
+
+        val favoriteOnlyNoPhotos = ExportPolicy.preview(
+            listOf(favorite, normal),
+            ExportContentOptions(includePhotos = false, favoritesOnly = true)
+        )
+        assertEquals(1, favoriteOnlyNoPhotos.memoryCount)
+        assertEquals(1, favoriteOnlyNoPhotos.favoriteCount)
+        assertEquals(0, favoriteOnlyNoPhotos.visualCount)
+        assertEquals(1, favoriteOnlyNoPhotos.audioCount)
+        assertEquals(1, favoriteOnlyNoPhotos.peopleMemoryCount)
+        assertEquals(1, favoriteOnlyNoPhotos.locationMemoryCount)
+
+        val textOnly = ExportPolicy.preview(
+            listOf(favorite, normal),
+            ExportContentOptions(
+                includePhotos = false,
+                includeAudio = false,
+                includePeople = false,
+                includeLocation = false
+            )
+        )
+        assertEquals(2, textOnly.memoryCount)
+        assertEquals(0, textOnly.visualCount)
+        assertEquals(0, textOnly.audioCount)
+        assertEquals(0, textOnly.peopleMemoryCount)
+        assertEquals(0, textOnly.locationMemoryCount)
+    }
+
+    @Test
     fun relativeAttachmentPathNormalizesAllSupportedForms() {
         val filesDir = "/data/user/0/com.recallingmemories/files"
         assertEquals(

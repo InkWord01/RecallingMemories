@@ -9,7 +9,9 @@ import androidx.lifecycle.viewModelScope
 import com.recallingmemories.data.repository.MemoryRepository
 import com.recallingmemories.domain.mapper.MemoryMapper
 import com.recallingmemories.domain.model.ExportContentOptions
+import com.recallingmemories.domain.model.ExportPreview
 import com.recallingmemories.domain.model.Memory
+import com.recallingmemories.domain.usecase.ExportPolicy
 import com.recallingmemories.service.JsonExporter
 import com.recallingmemories.service.MarkdownExporter
 import com.recallingmemories.service.PdfExporter
@@ -21,9 +23,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -66,6 +71,22 @@ class ExportViewModel @Inject constructor(
     private val _endDate = MutableStateFlow<Long?>(null)
     val endDate: StateFlow<Long?> = _endDate.asStateFlow()
 
+    /** 导出前实时预览；null 表示仍在统计当前筛选条件下的导出内容。 */
+    val exportPreview: StateFlow<ExportPreview?> = combine(
+        memoryRepository.getAllWithRelations(),
+        _startDate,
+        _endDate,
+        _contentOptions
+    ) { rows, start, end, options ->
+        val memories = rows.map { MemoryMapper.toDomain(it) }
+        val filtered = ExportPolicy.filterByDateRange(
+            memories = memories,
+            startInclusive = start?.let(::toLocalDayStartMillis),
+            endInclusive = end?.let(::toLocalDayEndMillis)
+        )
+        ExportPolicy.preview(filtered, options)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     private var exportJob: Job? = null
 
     fun setStartDate(timestamp: Long?) { _startDate.value = timestamp }
@@ -80,12 +101,12 @@ class ExportViewModel @Inject constructor(
     private suspend fun loadFilteredMemories(): List<Memory> {
         val start = _startDate.value?.let(::toLocalDayStartMillis)
         val end = _endDate.value?.let(::toLocalDayEndMillis)
-        return memoryRepository.getAllWithRelations().first()
-            .map { MemoryMapper.toDomain(it) }
-            .filter { mem ->
-                val t = mem.createdAt.time
-                (start == null || t >= start) && (end == null || t <= end)
-            }
+        return ExportPolicy.filterByDateRange(
+            memories = memoryRepository.getAllWithRelations().first()
+                .map { MemoryMapper.toDomain(it) },
+            startInclusive = start,
+            endInclusive = end
+        )
     }
 
     /** Material3 DatePicker 返回的是所选日期在 UTC 时区的 00:00，这里映射为用户本地时区的当天起点。 */

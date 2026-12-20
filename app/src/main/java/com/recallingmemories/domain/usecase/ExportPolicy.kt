@@ -2,6 +2,7 @@ package com.recallingmemories.domain.usecase
 
 import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.ExportContentOptions
+import com.recallingmemories.domain.model.ExportPreview
 import com.recallingmemories.domain.model.Memory
 
 /**
@@ -10,6 +11,40 @@ import com.recallingmemories.domain.model.Memory
  */
 object ExportPolicy {
     const val FORMAT_VERSION = 1
+
+    /** 按时间闭区间过滤导出记忆；起止任一为 null 表示该侧不限制，起止颠倒时自然为空。 */
+    fun filterByDateRange(
+        memories: List<Memory>,
+        startInclusive: Long?,
+        endInclusive: Long?
+    ): List<Memory> = memories.filter { memory ->
+        val time = memory.createdAt.time
+        (startInclusive == null || time >= startInclusive) &&
+            (endInclusive == null || time <= endInclusive)
+    }
+
+    /** 统计应用内容勾选、仅收藏与时间过滤后真正会导出的条目与附件数量。 */
+    fun preview(memories: List<Memory>, options: ExportContentOptions): ExportPreview {
+        val filtered = applyOptions(memories, options)
+        return ExportPreview(
+            memoryCount = filtered.size,
+            favoriteCount = filtered.count { it.isFavorite },
+            visualCount = filtered.sumOf { memory ->
+                memory.attachments.count {
+                    it.kind == Attachment.Kind.PHOTO ||
+                        it.kind == Attachment.Kind.LIVE_PHOTO ||
+                        it.kind == Attachment.Kind.VIDEO
+                }
+            },
+            audioCount = filtered.sumOf { memory ->
+                memory.attachments.count { it.kind == Attachment.Kind.AUDIO }
+            },
+            peopleMemoryCount = filtered.count { it.people.isNotEmpty() },
+            locationMemoryCount = filtered.count {
+                it.locationName != null || it.latitude != null || it.longitude != null
+            }
+        )
+    }
 
     fun applyOptions(memories: List<Memory>, options: ExportContentOptions): List<Memory> =
         memories
