@@ -5,7 +5,10 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.recallingmemories.data.repository.MemoryRepository
+import com.recallingmemories.data.repository.PersonRepository
 import com.recallingmemories.domain.mapper.MemoryMapper
+import com.recallingmemories.domain.usecase.BirthdayPerson
+import com.recallingmemories.domain.usecase.BirthdayPolicy
 import com.recallingmemories.domain.usecase.OnThisDayUseCase
 import com.recallingmemories.service.NotificationService
 import com.recallingmemories.service.WidgetSnapshotPublisher
@@ -14,6 +17,7 @@ import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import java.time.Instant
+import java.time.LocalDate
 import java.time.Period
 import java.time.ZoneId
 
@@ -22,6 +26,7 @@ class DailyCheckWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted workerParams: WorkerParameters,
     private val memoryRepository: MemoryRepository,
+    private val personRepository: PersonRepository,
     private val onThisDayUseCase: OnThisDayUseCase,
     private val notificationService: NotificationService,
     private val widgetSnapshotPublisher: WidgetSnapshotPublisher
@@ -37,6 +42,7 @@ class DailyCheckWorker @AssistedInject constructor(
             } catch (_: Exception) {
             }
             checkOnThisDayMemories()
+            checkTodayBirthdays()
             Result.success()
         } catch (e: SecurityException) {
             // 通知权限被拒（API 33+ 未授 POST_NOTIFICATIONS）属不可重试的永久失败，
@@ -69,6 +75,19 @@ class DailyCheckWorker @AssistedInject constructor(
                 body = body
             )
         }
+    }
+
+    private suspend fun checkTodayBirthdays() {
+        val people = personRepository.getAll().first()
+        val celebrants = BirthdayPolicy.todayCelebrants(
+            people.map { BirthdayPerson(it.id, it.name, it.birthday) },
+            LocalDate.now()
+        )
+        val body = BirthdayPolicy.notificationBody(celebrants) ?: return
+        notificationService.showBirthdayNotification(
+            title = "生日提醒",
+            body = body
+        )
     }
 
     private fun calculateYearsAgo(memoryTime: Long): Int {

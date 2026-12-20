@@ -64,6 +64,43 @@ class BirthdayPolicyTest {
     }
 
     @Test
+    fun todayCelebrants_onlyIncludesTodayAndBuildsNotificationBody() {
+        val today = LocalDate.of(2026, 12, 20)
+        val people = listOf(
+            BirthdayPerson("1", "小美", "1992-12-20"),
+            BirthdayPerson("2", "阿强", "1988-12-21"),
+            BirthdayPerson("3", "阿明", null),
+            BirthdayPerson("4", "小美", "1990-12-20") // 同名只提示一次
+        )
+        val celebrants = BirthdayPolicy.todayCelebrants(people, today)
+        assertEquals(listOf("小美", "小美"), celebrants.map { it.name })
+        assertEquals("今天是" + "小美的生日，记得送上祝福", BirthdayPolicy.notificationBody(celebrants))
+        assertNull(BirthdayPolicy.notificationBody(emptyList()))
+
+        val two = BirthdayPolicy.todayCelebrants(
+            listOf(
+                BirthdayPerson("5", "小周", "1990-12-20"),
+                BirthdayPerson("6", "阿强", "1988-12-20")
+            ),
+            today
+        )
+        assertEquals("今天是小周和阿强的生日，记得送上祝福", BirthdayPolicy.notificationBody(two))
+
+        val three = BirthdayPolicy.todayCelebrants(
+            listOf(
+                BirthdayPerson("7", "甲", "1990-12-20"),
+                BirthdayPerson("8", "乙", "1990-12-20"),
+                BirthdayPerson("9", "丙", "1990-12-20")
+            ),
+            today
+        )
+        assertEquals(
+            "今天是${three.map { it.name }.take(2).joinToString("、")}等 3 位朋友的生日，记得送上祝福",
+            BirthdayPolicy.notificationBody(three)
+        )
+    }
+
+    @Test
     fun nextReminder_returnsNullWhenNoValidBirthday() {
         val today = LocalDate.of(2026, 12, 20)
         assertNull(BirthdayPolicy.nextReminder(emptyList(), today))

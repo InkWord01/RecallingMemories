@@ -86,6 +86,23 @@ object BirthdayPolicy {
             .sortedWith(compareBy<BirthdayReminder> { it.status.daysUntil }.thenBy { it.name })
     }
 
+    /** 所有今天过生日的人（同名去重前保留原始条目，通知文案内部再去重）。 */
+    fun todayCelebrants(
+        people: List<BirthdayPerson>,
+        today: LocalDate
+    ): List<BirthdayReminder> = upcoming(people, today, withinDays = 0)
+
+    /** 生日当天通知文案；没有人过生日时返回 null，调用方据此跳过通知。 */
+    fun notificationBody(celebrants: List<BirthdayReminder>): String? {
+        val names = celebrants.map { it.name.trim().ifEmpty { "朋友" } }.distinct()
+        if (names.isEmpty()) return null
+        return when (names.size) {
+            1 -> "今天是${names[0]}的生日，记得送上祝福"
+            2 -> "今天是${names[0]}和${names[1]}的生日，记得送上祝福"
+            else -> "今天是${names.take(2).joinToString("、")}等 ${names.size} 位朋友的生日，记得送上祝福"
+        }
+    }
+
     /** 所有人中距离下一次生日最近的一位；没有设置生日时返回 null。 */
     fun nextReminder(people: List<BirthdayPerson>, today: LocalDate): BirthdayReminder? {
         return people.mapNotNull { person ->

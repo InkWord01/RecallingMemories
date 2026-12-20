@@ -260,7 +260,7 @@ fun NotificationSettingsScreen(
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 Text(
-                    text = "也可在系统设置中按渠道分别控制「那年今日」「每日记录提醒」「每周回顾」「补记提醒」通知。",
+                    text = "也可在系统设置中按渠道分别控制「那年今日」「每日记录提醒」「每周回顾」「补记提醒」「生日提醒」通知。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)

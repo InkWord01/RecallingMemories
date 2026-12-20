@@ -120,6 +120,7 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
                 }
             }
             "on-this-day" -> navController.navigate(Screen.OnThisDay.route)
+            "people" -> navController.navigate(Screen.PeopleManagement.route)
             "about" -> navController.navigate(Screen.About.route)
             "search" -> navController.navigate(Screen.Search.route)
             "random" -> randomMemoryViewModel.openRandom { memoryId ->
