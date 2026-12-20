@@ -43,6 +43,8 @@ data class MemoryReport(
     val activePeriodShare: Int = 0,
     val topTags: List<ReportCountItem> = emptyList(),
     val topPeople: List<ReportCountItem> = emptyList(),
+    /** 报告周期内有效天气码的出现次数排行（名称含 emoji 与中文标签）。 */
+    val topWeather: List<ReportCountItem> = emptyList(),
     val moodPoints: List<ReportMoodPoint> = emptyList(),
     val moodAxisCount: Int = 0,
     val moodAverage: Int? = null,

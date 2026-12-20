@@ -7,6 +7,7 @@ import com.recallingmemories.domain.model.ReportCountItem
 import com.recallingmemories.domain.model.ReportMoodPoint
 import com.recallingmemories.domain.model.ReportPeriodType
 import com.recallingmemories.domain.model.ReportPhoto
+import com.recallingmemories.domain.model.WeatherOptions
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -94,6 +95,7 @@ object MemoryReportCalculator {
         }
         val topTags = topTagItems(stamped.map { it.memory })
         val topPeople = topPeopleItems(stamped.map { it.memory })
+        val topWeather = topWeatherItems(stamped.map { it.memory })
         val activeBucket = dominantTimeBucket(stamped)
         val mood = buildMoodSeries(stamped, periodType, year, effectiveMonth)
         val photos = buildPhotoWall(stamped)
@@ -111,6 +113,7 @@ object MemoryReportCalculator {
             activePeriodShare = activeBucket?.let { (it.second * 100.0 / stamped.size).roundToInt() } ?: 0,
             topTags = topTags,
             topPeople = topPeople,
+            topWeather = topWeather,
             moodPoints = mood.points,
             moodAxisCount = mood.axisCount,
             moodAverage = mood.averageScore,
@@ -163,6 +166,15 @@ object MemoryReportCalculator {
                 .filter { it.isNotEmpty() }
                 .distinct()
                 .forEach { name -> counts[name] = (counts[name] ?: 0) + 1 }
+        }
+        return rankCounts(counts)
+    }
+
+    private fun topWeatherItems(memories: List<Memory>): List<ReportCountItem> {
+        val counts = mutableMapOf<String, Int>()
+        memories.forEach { memory ->
+            val label = WeatherOptions.fromCode(memory.weatherIcon)?.displayText ?: return@forEach
+            counts[label] = (counts[label] ?: 0) + 1
         }
         return rankCounts(counts)
     }
@@ -277,12 +289,13 @@ object MemoryReportCalculator {
             report.topTags.firstOrNull()?.let { add("最常出现的关键词是「${it.name}」") }
             report.topPeople.firstOrNull()?.let { add("和「${it.name}」同行的时刻最多") }
             report.moodAverage?.let { add("平均心情 ${it} 分，${moodPhrase(it)}") }
+            report.topWeather.firstOrNull()?.let { add("最常在「${it.name}」的日子提笔") }
             report.activePeriodLabel?.let { label ->
                 val range = report.activePeriodRange?.let { "（$it）" }.orEmpty()
                 add("最常在${label}${range}提笔")
             }
             if (report.photoCount > 0) add("收进了 ${report.photoCount} 张照片")
-        }.take(4)
+        }.take(5)
         val detailLine = if (details.isEmpty()) "" else details.joinToString("，") + "。"
         val closing = when (report.periodType) {
             ReportPeriodType.YEAR -> "愿这些被写下的瞬间，继续陪你往前走。"

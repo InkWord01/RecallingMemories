@@ -25,6 +25,7 @@ class MemoryReportCalculatorTest {
         id: String = UUID.randomUUID().toString(),
         text: String = "测试记忆",
         mood: String? = null,
+        weather: String? = null,
         tags: List<String> = emptyList(),
         people: List<Person> = emptyList(),
         attachments: List<Attachment> = emptyList()
@@ -33,6 +34,7 @@ class MemoryReportCalculatorTest {
         text = text,
         createdAt = Date(millis(date, hour, minute)),
         moodTag = mood,
+        weatherIcon = weather,
         tags = tags,
         people = people,
         attachments = attachments
@@ -57,6 +59,7 @@ class MemoryReportCalculatorTest {
                 hour = 20,
                 text = "晚上散步",
                 mood = "愉悦",
+                weather = "sunny",
                 tags = listOf("旅行", "朋友", "旅行"),
                 people = listOf(xiaolin, ajie),
                 attachments = listOf(
@@ -70,6 +73,7 @@ class MemoryReportCalculatorTest {
                 hour = 21,
                 text = "夜宵",
                 mood = "平静",
+                weather = "sunny",
                 tags = listOf("旅行", "美食"),
                 people = listOf(xiaolin),
                 attachments = listOf(photo("cover-b.jpg"))
@@ -79,6 +83,7 @@ class MemoryReportCalculatorTest {
                 hour = 10,
                 text = "上午整理照片",
                 mood = null,
+                weather = "cloudy",
                 tags = listOf("旅行"),
                 people = listOf(mom),
                 attachments = listOf(audio("voice-b.m4a"))
@@ -87,6 +92,7 @@ class MemoryReportCalculatorTest {
                 date = otherMonth,
                 hour = 11,
                 mood = "低落",
+                weather = "sunny",
                 tags = listOf("旧月份"),
                 attachments = listOf(photo("old.jpg"))
             )
@@ -112,6 +118,8 @@ class MemoryReportCalculatorTest {
         assertEquals("小林", report.topPeople.first().name)
         assertEquals(2, report.topPeople.first().count)
         assertEquals(setOf("小林", "阿杰", "妈妈"), report.topPeople.map { it.name }.toSet())
+        assertEquals(listOf("☀️ 晴", "⛅ 多云"), report.topWeather.map { it.name })
+        assertEquals(listOf(2, 1), report.topWeather.map { it.count })
         assertEquals(31, report.moodAxisCount)
         assertEquals(1, report.moodPoints.size)
         val moodPoint = report.moodPoints.first()
@@ -129,6 +137,7 @@ class MemoryReportCalculatorTest {
         assertTrue(report.summary.contains("最常出现的关键词是「旅行」"))
         assertTrue(report.summary.contains("和「小林」同行的时刻最多"))
         assertTrue(report.summary.contains("平均心情 70 分，温柔而充实"))
+        assertTrue(report.summary.contains("最常在「☀️ 晴」的日子提笔"))
         assertTrue(report.summary.endsWith("愿这个月的微光，照亮接下来的日子。"))
     }
 
@@ -229,6 +238,7 @@ class MemoryReportCalculatorTest {
         assertEquals("", monthReport.summary)
         assertTrue(monthReport.topTags.isEmpty())
         assertTrue(monthReport.topPeople.isEmpty())
+        assertTrue(monthReport.topWeather.isEmpty())
         assertTrue(monthReport.photos.isEmpty())
 
         val yearReport = MemoryReportCalculator.calculate(
@@ -304,6 +314,26 @@ class MemoryReportCalculatorTest {
         assertTrue(report.topTags.all { it.count == 2 })
         assertEquals(listOf("阿青"), report.topPeople.map { it.name })
         assertEquals(2, report.topPeople.first().count)
+    }
+
+    @Test
+    fun weatherRankingIgnoresUnknownCodesAndLimitsToTopFive() {
+        val date = LocalDate.of(2026, 12, 19)
+        val weathers = listOf("sunny", "cloudy", "overcast", "rain", "snow", "wind", "fog", "thunder", "unknown")
+        val report = MemoryReportCalculator.calculate(
+            memories = weathers.mapIndexed { index, weather ->
+                memory(date = date.plusDays(index.toLong()), weather = weather)
+            },
+            periodType = ReportPeriodType.MONTH,
+            year = 2026,
+            month = 12
+        )
+
+        assertEquals(5, report.topWeather.size)
+        assertTrue(report.topWeather.all { it.count == 1 })
+        assertTrue(report.topWeather.none { it.name.contains("unknown") })
+        assertEquals(9, report.memoryCount)
+        assertTrue(report.summary.contains("最常在「"))
     }
 
     @Test

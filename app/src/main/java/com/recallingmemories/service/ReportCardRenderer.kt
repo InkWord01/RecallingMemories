@@ -88,6 +88,11 @@ object ReportCardRenderer {
                 items = report.topPeople,
                 emptyText = "这段时间还没有关联同行的人"
             )
+            drawRankSection(
+                title = "天气分布 Top 5",
+                items = report.topWeather,
+                emptyText = "这段时间还没有记录天气"
+            )
             drawMoodSection()
             drawPhotoWall()
             drawFooter()

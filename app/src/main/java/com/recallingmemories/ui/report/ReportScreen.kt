@@ -513,6 +513,13 @@ private fun ReportContent(
                 items = report.topPeople
             )
         }
+        item(key = "weather") {
+            RankCard(
+                title = "天气分布 Top 5",
+                emptyText = "这段时间还没有记录天气",
+                items = report.topWeather
+            )
+        }
         item(key = "mood") { MoodTrendCard(report) }
         item(key = "photos") { PhotoWallCard(report, onMemoryClick) }
     }
