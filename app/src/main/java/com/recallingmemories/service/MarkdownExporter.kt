@@ -20,7 +20,8 @@ class MarkdownExporter @Inject constructor() {
         sb.appendLine("# 拾忆记忆导出")
         sb.appendLine()
         sb.appendLine("> 导出时间：${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(java.util.Date())}")
-        sb.appendLine("> 共 ${prepared.size} 条记忆")
+        val favoriteCount = prepared.count { it.isFavorite }
+        sb.appendLine("> 共 ${prepared.size} 条记忆" + if (favoriteCount > 0) "（其中收藏 $favoriteCount 条）" else "")
         sb.appendLine()
 
         val grouped = prepared.groupBy { memory ->
@@ -33,7 +34,7 @@ class MarkdownExporter @Inject constructor() {
 
             for (memory in dayMemories) {
                 val time = SimpleDateFormat("HH:mm", Locale.CHINA).format(memory.createdAt)
-                sb.appendLine("### $time")
+                sb.appendLine("### $time" + if (memory.isFavorite) " · ⭐ 收藏" else "")
                 sb.appendLine()
 
                 if (memory.text.isNotEmpty()) {

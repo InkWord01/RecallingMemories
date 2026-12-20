@@ -59,6 +59,7 @@ class JsonExporter @Inject constructor() {
             appendLine("  },")
             appendLine("  \"stats\": {")
             appendLine("    \"memoryCount\": ${prepared.size},")
+            appendLine("    \"favoriteCount\": ${prepared.count { it.isFavorite }},")
             appendLine("    \"peopleCount\": ${people.size},")
             appendLine("    \"tagCount\": ${sortedTags.size},")
             appendLine("    \"photoCount\": $mediaCount,")

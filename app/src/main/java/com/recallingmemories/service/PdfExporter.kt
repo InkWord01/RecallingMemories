@@ -203,9 +203,10 @@ class PdfExporter @Inject constructor(
             for (memory in section.memories) {
                 checkActive()
                 ensureSpace(20f + BODY_LINE_HEIGHT)
+                val timeLabel = dayTimeFormat.format(memory.createdAt) + if (memory.isFavorite) " ★ 收藏" else ""
                 elements.add(
                     DrawText(
-                        text = dayTimeFormat.format(memory.createdAt),
+                        text = timeLabel,
                         x = MARGIN,
                         baseline = baselineFor(cursorY, timePaint),
                         style = FontStyle.TIME
@@ -676,8 +677,10 @@ class PdfExporter @Inject constructor(
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             textAlign = Paint.Align.CENTER
         }
+        val favoriteCount = memories.count { it.isFavorite }
+        val favoriteNote = if (favoriteCount > 0) " · 收藏 $favoriteCount 条" else ""
         canvas.drawText(
-            "记录于 $activeDays 天 · 共 ${memories.size} 条记忆",
+            "记录于 $activeDays 天 · 共 ${memories.size} 条记忆$favoriteNote",
             PAGE_WIDTH / 2f,
             642f,
             captionPaint

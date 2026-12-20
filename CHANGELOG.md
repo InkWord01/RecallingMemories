@@ -1,8 +1,10 @@
 # 拾忆 (RecallingMemories) - 版本规划与优化文档
 
-## 当前版本：v0.1.64 (Build 65)
+## 当前版本：v0.1.65 (Build 66)
 
 ### 近期更新
+- [x] 导出收藏标识与统计：JSON `stats` 新增 `favoriteCount`；Markdown 顶部统计显示收藏条数并在收藏记忆时间标题追加「· ⭐ 收藏」；PDF 收藏记忆时间行追加「★ 收藏」，封面备注显示收藏条数
+- [x] 新增 1 项 Markdown/JSON 收藏统计测试，总测试数提升至 170 项
 - [x] 搜索结果支持多选批量收藏/取消收藏：多选工具栏新增星标按钮，所选记忆全部已收藏时显示「取消收藏所选」，否则显示「收藏所选」；批量写库在单个事务内完成并统一刷新小组件，完成后退出多选并提示变化条数
 - [x] 新增 `SearchSelectionPolicy.allFavorite` 与 `MemoryRepository.setFavoriteForMemories`，补充 1 项单元测试，总测试数提升至 169 项
 - [x] 导出支持「仅收藏」范围：导出页「导出内容」新增「仅收藏」选项，PDF / Markdown / JSON 统一通过 `ExportPolicy.applyOptions` 只导出已收藏记忆，并按时间排序

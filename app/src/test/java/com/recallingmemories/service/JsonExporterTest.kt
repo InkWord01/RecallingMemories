@@ -69,6 +69,7 @@ class JsonExporterTest {
         )
         val root = JsonParser.parseString(json).asJsonObject
         assertTrue(root.get("options").asJsonObject.get("favoritesOnly").asBoolean)
+        assertEquals(1, root.get("stats").asJsonObject.get("favoriteCount").asInt)
         assertEquals(1, root.getAsJsonArray("memories").size())
         val item = root.getAsJsonArray("memories")[0].asJsonObject
         assertEquals("收藏的", item.get("text").asString)
@@ -130,6 +131,27 @@ class JsonExporterTest {
         assertEquals(1000, root.get("stats").asJsonObject.get("memoryCount").asInt)
         assertEquals(1000, root.getAsJsonArray("memories").size())
         assertTrue(json.length < 2_000_000)
+    }
+
+    @Test
+    fun markdownAndJsonMarkFavoritesAndCountThem() {
+        val favorite = Memory(
+            text = "值得收藏的下午",
+            createdAt = Date(1_700_000_000_000L),
+            isFavorite = true
+        )
+        val normal = Memory(
+            text = "普通的一天",
+            createdAt = Date(1_700_100_000_000L),
+            isFavorite = false
+        )
+        val markdown = MarkdownExporter().export(listOf(favorite, normal))
+        assertTrue(markdown.contains("其中收藏 1 条"))
+        assertTrue(markdown.contains("· ⭐ 收藏"))
+        assertEquals(1, Regex("⭐ 收藏").findAll(markdown).count())
+
+        val root = JsonParser.parseString(exporter.export(listOf(favorite, normal))).asJsonObject
+        assertEquals(1, root.get("stats").asJsonObject.get("favoriteCount").asInt)
     }
 
     @Test
