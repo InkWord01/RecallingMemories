@@ -79,6 +79,21 @@ class LocationClustererTest {
     }
 
     @Test
+    fun `search matches normalized location title and keeps original order`() {
+        val xuanwu = memory("a", "南京市 · 玄武湖", 31.23, 121.47)
+        val jiming = memory("b", "南京 鸡鸣寺", 31.24, 121.48)
+        val shanghai = memory("c", "上海外滩", 31.24, 121.49)
+        val groups = LocationClusterer.cluster(listOf(xuanwu, jiming, shanghai))
+
+        assertEquals(3, LocationClusterer.search(groups, "   ").size)
+        assertEquals(listOf("南京市 · 玄武湖"), LocationClusterer.search(groups, " 玄武 ").map { it.title })
+        assertEquals(2, LocationClusterer.search(groups, "南京").size)
+        assertTrue(LocationClusterer.search(groups, "不存在的湖").isEmpty())
+        assertTrue(LocationClusterer.matchesQuery("A 地点", "a地"))
+        assertTrue(LocationClusterer.matchesQuery("A 地点", ""))
+    }
+
+    @Test
     fun `clusters sort by memory count desc then title asc`() {
         val singleB = memory("b", "B 地点", 31.0, 121.0)
         val singleA = memory("a", "A 地点", 32.0, 122.0)

@@ -70,4 +70,16 @@ object LocationClusterer {
     /** 地点名称归一化：忽略大小写、空白与常见间隔点，避免同一地点因写法差异拆成两个标记。 */
     fun normalizeName(name: String): String =
         name.trim().lowercase(Locale.ROOT).replace(NAME_SEPARATOR_REGEX, "")
+
+    /**
+     * 地点搜索匹配：空查询返回全部；否则按归一化后的名称做不区分大小写/空白/间隔点的包含匹配。
+     */
+    fun matchesQuery(title: String, query: String): Boolean {
+        val normalizedQuery = normalizeName(query)
+        return normalizedQuery.isEmpty() || normalizeName(title).contains(normalizedQuery)
+    }
+
+    /** 按地点名称筛选聚类结果，保持原有排序不变。 */
+    fun search(groups: List<LocationGroup>, query: String): List<LocationGroup> =
+        groups.filter { matchesQuery(it.title, query) }
 }

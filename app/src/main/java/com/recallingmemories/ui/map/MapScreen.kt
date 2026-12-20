@@ -24,11 +24,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Route
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,9 +40,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -73,6 +78,7 @@ import com.amap.api.maps.model.LatLng
 import com.amap.api.maps.model.LatLngBounds
 import com.amap.api.maps.model.MarkerOptions
 import com.recallingmemories.domain.model.Memory
+import com.recallingmemories.domain.usecase.LocationClusterer
 import com.recallingmemories.service.PrivacyConsentManager
 import com.recallingmemories.ui.component.AnimatedMapIllustration
 import com.recallingmemories.ui.component.HintCard
@@ -98,6 +104,10 @@ fun MapScreen(
     val currentLocation by viewModel.currentLocation.collectAsState()
     val isLocationLoading by viewModel.isLocationLoading.collectAsState()
     var showUnlocatedSheet by rememberSaveable { mutableStateOf(false) }
+    var locationQuery by rememberSaveable { mutableStateOf("") }
+    val filteredClusters = remember(clusters, locationQuery) {
+        clusters.filter { LocationClusterer.matchesQuery(it.title, locationQuery) }
+    }
     val context = LocalContext.current
     val locationPermissions = remember {
         arrayOf(
@@ -165,13 +175,70 @@ fun MapScreen(
                 onRefreshLocation = { viewModel.fetchCurrentLocation() }
             )
         } else {
-            // 有定位点时显示高德地图
-            MapContent(
-                clusters = clusters,
-                hasLocationPermission = hasLocationPermission,
-                onMemoryClick = onMemoryClick,
-                onRequestLocation = { locationPermissionLauncher.launch(locationPermissions) }
-            )
+            if (clusters.isNotEmpty()) {
+                OutlinedTextField(
+                    value = locationQuery,
+                    onValueChange = { locationQuery = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    placeholder = { Text("搜索地点，如玄武湖") },
+                    leadingIcon = {
+                        Icon(Icons.Default.Search, contentDescription = null)
+                    },
+                    trailingIcon = {
+                        if (locationQuery.isNotEmpty()) {
+                            IconButton(onClick = { locationQuery = "" }) {
+                                Icon(Icons.Default.Clear, contentDescription = "清除地点搜索")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search)
+                )
+            }
+
+            if (locationQuery.isNotBlank() && filteredClusters.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 40.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LocationOn,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(40.dp)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "没有匹配「${locationQuery.trim()}」的地点",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "试试其它关键词，或清除搜索查看全部足迹",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    TextButton(onClick = { locationQuery = "" }) {
+                        Text("清除搜索")
+                    }
+                }
+            } else {
+                // 有定位点时显示高德地图（支持按地点名称筛选标记）
+                MapContent(
+                    clusters = filteredClusters,
+                    hasLocationPermission = hasLocationPermission,
+                    onMemoryClick = onMemoryClick,
+                    onRequestLocation = { locationPermissionLauncher.launch(locationPermissions) }
+                )
+            }
         }
     }
 
