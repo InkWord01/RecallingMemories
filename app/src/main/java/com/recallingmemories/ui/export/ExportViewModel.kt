@@ -11,6 +11,8 @@ import com.recallingmemories.domain.mapper.MemoryMapper
 import com.recallingmemories.domain.model.ExportContentOptions
 import com.recallingmemories.domain.model.ExportPreview
 import com.recallingmemories.domain.model.Memory
+import com.recallingmemories.domain.usecase.ExportDateRangePolicy
+import com.recallingmemories.domain.usecase.ExportDateRangePreset
 import com.recallingmemories.domain.usecase.ExportPolicy
 import com.recallingmemories.service.JsonExporter
 import com.recallingmemories.service.MarkdownExporter
@@ -33,6 +35,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -92,6 +95,13 @@ class ExportViewModel @Inject constructor(
     fun setStartDate(timestamp: Long?) { _startDate.value = timestamp }
     fun setEndDate(timestamp: Long?) { _endDate.value = timestamp }
     fun clearDateRange() { _startDate.value = null; _endDate.value = null }
+
+    /** 快捷设置本月/今年闭区间（按 DatePicker 的 UTC 零点语义写入）。 */
+    fun setDateRangePreset(preset: ExportDateRangePreset) {
+        val range = ExportDateRangePolicy.rangeFor(preset, LocalDate.now())
+        _startDate.value = ExportDateRangePolicy.toUtcDatePickerMillis(range.start)
+        _endDate.value = ExportDateRangePolicy.toUtcDatePickerMillis(range.endInclusive)
+    }
 
     fun setContentOptions(options: ExportContentOptions) {
         _contentOptions.value = options

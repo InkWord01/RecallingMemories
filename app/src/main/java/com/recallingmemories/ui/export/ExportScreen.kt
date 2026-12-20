@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.recallingmemories.domain.usecase.ExportDateRangePreset
 import java.io.File
 import java.util.Locale
 
@@ -156,15 +157,22 @@ fun ExportScreen(
                     )
                 }
             }
-            if (startDate != null || endDate != null) {
-                TextButton(
-                    onClick = { viewModel.clearDateRange() },
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
-                ) {
-                    Text("清除范围（导出全部）", style = MaterialTheme.typography.labelMedium)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
+                TextButton(onClick = { viewModel.setDateRangePreset(ExportDateRangePreset.THIS_MONTH) }) {
+                    Text("本月", style = MaterialTheme.typography.labelMedium)
                 }
-            } else {
-                Spacer(modifier = Modifier.height(6.dp))
+                TextButton(onClick = { viewModel.setDateRangePreset(ExportDateRangePreset.THIS_YEAR) }) {
+                    Text("今年", style = MaterialTheme.typography.labelMedium)
+                }
+                if (startDate != null || endDate != null) {
+                    TextButton(onClick = { viewModel.clearDateRange() }) {
+                        Text("清除范围（导出全部）", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
