@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
@@ -72,6 +73,7 @@ fun ProfileScreen(
     onPeopleManagementClick: () -> Unit = {},
     onTagManagementClick: () -> Unit = {},
     onCloudSyncClick: () -> Unit = {},
+    onStorageSettingsClick: () -> Unit = {},
     onExportClick: () -> Unit = {},
     onOnThisDayClick: () -> Unit = {},
     onUserManualClick: () -> Unit = {},
@@ -212,6 +214,15 @@ fun ProfileScreen(
                     title = "数据与备份",
                     subtitle = "本地完整备份与恢复",
                     onClick = onCloudSyncClick
+                )
+
+                SettingsDivider()
+
+                SettingsRow(
+                    icon = Icons.Default.DeleteOutline,
+                    title = "存储与缓存",
+                    subtitle = "查看占用并清理缓存 / 导出文件",
+                    onClick = onStorageSettingsClick
                 )
             }
 

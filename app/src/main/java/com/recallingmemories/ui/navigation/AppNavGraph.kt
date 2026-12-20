@@ -47,6 +47,7 @@ import com.recallingmemories.ui.people.PeopleManagementScreen
 import com.recallingmemories.ui.people.PersonDetailScreen
 import com.recallingmemories.ui.settings.AppLockSettingsScreen
 import com.recallingmemories.ui.settings.CloudSyncSettingsScreen
+import com.recallingmemories.ui.settings.StorageSettingsScreen
 import com.recallingmemories.ui.export.ExportScreen
 import com.recallingmemories.ui.profile.LegalContent
 import com.recallingmemories.ui.profile.LegalTextScreen
@@ -303,6 +304,7 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
                     },
                     onTagManagementClick = { navController.navigate(Screen.TagManagement.route) },
                     onCloudSyncClick = { navController.navigate(Screen.CloudSyncSettings.route) },
+                    onStorageSettingsClick = { navController.navigate(Screen.StorageSettings.route) },
                     onExportClick = { navController.navigate(Screen.Export.route) },
                     onOnThisDayClick = { navController.navigate(Screen.OnThisDay.route) },
                     onUserManualClick = { navController.navigate(Screen.UserManual.route) },
@@ -433,6 +435,12 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
 
             composable(Screen.CloudSyncSettings.route) {
                 CloudSyncSettingsScreen(
+                    onBackClick = { navController.popBackStack() }
+                )
+            }
+
+            composable(Screen.StorageSettings.route) {
+                StorageSettingsScreen(
                     onBackClick = { navController.popBackStack() }
                 )
             }

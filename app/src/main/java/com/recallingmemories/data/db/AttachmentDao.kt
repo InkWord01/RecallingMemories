@@ -19,6 +19,10 @@ interface AttachmentDao {
     @Query("SELECT path FROM attachments")
     suspend fun getAllPaths(): List<String>
 
+    /** 全部非空缩略图路径，用于安全清理无引用的缩略图缓存。 */
+    @Query("SELECT thumbnailPath FROM attachments WHERE thumbnailPath IS NOT NULL AND thumbnailPath != ''")
+    suspend fun getAllThumbnailPaths(): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(attachment: AttachmentEntity): Long
 
