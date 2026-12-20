@@ -88,6 +88,7 @@ import com.recallingmemories.domain.model.SavedSearch
 import com.recallingmemories.domain.model.SearchDatePreset
 import com.recallingmemories.domain.model.SearchFilters
 import com.recallingmemories.domain.model.SearchSortOrder
+import com.recallingmemories.domain.usecase.SearchHighlightPolicy
 import com.recallingmemories.domain.usecase.SearchSelectionPolicy
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.ui.component.PhotoThumbnail
@@ -291,6 +292,9 @@ fun SearchScreen(
                                 SearchResultRow(
                                     memory = memory,
                                     keyword = query,
+                                    selectedTags = filters.tags,
+                                    selectedMoods = filters.moodTags,
+                                    selectedPersonIds = filters.personIds,
                                     selectionMode = selectionMode,
                                     selected = id in selectedIds,
                                     onClick = {
@@ -835,10 +839,14 @@ private fun SaveSearchDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SearchResultRow(
     memory: Memory,
     keyword: String,
+    selectedTags: Set<String> = emptySet(),
+    selectedMoods: Set<String> = emptySet(),
+    selectedPersonIds: Set<String> = emptySet(),
     selectionMode: Boolean = false,
     selected: Boolean = false,
     onClick: () -> Unit,
@@ -934,7 +942,12 @@ private fun SearchResultRow(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = location,
+                        text = highlightKeyword(
+                            text = location,
+                            keyword = keyword,
+                            highlightColor = MaterialTheme.colorScheme.primary,
+                            highlightBackground = MaterialTheme.colorScheme.primaryContainer
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -943,12 +956,52 @@ private fun SearchResultRow(
                     )
                 }
 
-                memory.moodTag?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1
-                    )
+                memory.moodTag?.let { mood ->
+                    val moodMatched = mood in selectedMoods
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (moodMatched) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                        } else {
+                            Color.Transparent
+                        }
+                    ) {
+                        Text(
+                            text = highlightKeyword(
+                                text = mood,
+                                keyword = keyword,
+                                highlightColor = MaterialTheme.colorScheme.primary,
+                                highlightBackground = MaterialTheme.colorScheme.primaryContainer
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            if (memory.tags.isNotEmpty() || memory.people.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    memory.tags.forEach { tag ->
+                        ResultMetaChip(
+                            label = "# $tag",
+                            rawText = tag,
+                            active = tag in selectedTags,
+                            keyword = keyword
+                        )
+                    }
+                    memory.people.forEach { person ->
+                        ResultMetaChip(
+                            label = "人物 · ${person.name}",
+                            rawText = person.name,
+                            active = person.id.toString() in selectedPersonIds,
+                            keyword = keyword
+                        )
+                    }
                 }
             }
 
@@ -973,6 +1026,43 @@ private fun SearchResultRow(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ResultMetaChip(
+    label: String,
+    rawText: String,
+    active: Boolean,
+    keyword: String
+) {
+    val keywordMatched = SearchHighlightPolicy.matches(rawText, keyword)
+    val matched = active || keywordMatched
+    val primary = MaterialTheme.colorScheme.primary
+    val container = MaterialTheme.colorScheme.primaryContainer
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = if (matched) container.copy(alpha = 0.6f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        contentColor = if (matched) primary else MaterialTheme.colorScheme.onSurfaceVariant
+    ) {
+        Text(
+            text = if (keywordMatched) {
+                highlightKeyword(
+                    text = label,
+                    keyword = keyword,
+                    highlightColor = primary,
+                    highlightBackground = container
+                )
+            } else {
+                AnnotatedString(label)
+            },
+            style = MaterialTheme.typography.labelSmall,
+            fontSize = 10.sp,
+            fontWeight = if (matched) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
     }
 }
 
@@ -1038,18 +1128,14 @@ private fun highlightKeyword(
     highlightColor: Color,
     highlightBackground: Color
 ): AnnotatedString {
-    if (keyword.isBlank()) return AnnotatedString(text)
+    val ranges = SearchHighlightPolicy.matchRanges(text, keyword)
+    if (ranges.isEmpty()) return AnnotatedString(text)
     return buildAnnotatedString {
-        val lowerText = text.lowercase()
-        val lowerKeyword = keyword.lowercase()
-        var start = 0
-        while (start < text.length) {
-            val idx = lowerText.indexOf(lowerKeyword, start)
-            if (idx < 0) {
-                append(text.substring(start))
-                break
+        var cursor = 0
+        ranges.forEach { range ->
+            if (range.first > cursor) {
+                append(text.substring(cursor, range.first))
             }
-            append(text.substring(start, idx))
             withStyle(
                 SpanStyle(
                     color = highlightColor,
@@ -1057,9 +1143,12 @@ private fun highlightKeyword(
                     background = highlightBackground
                 )
             ) {
-                append(text.substring(idx, idx + keyword.length))
+                append(text.substring(range.first, range.last + 1))
             }
-            start = idx + keyword.length
+            cursor = range.last + 1
+        }
+        if (cursor < text.length) {
+            append(text.substring(cursor))
         }
     }
 }
