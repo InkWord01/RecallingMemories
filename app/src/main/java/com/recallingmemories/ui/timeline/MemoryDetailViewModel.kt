@@ -240,6 +240,7 @@ class MemoryDetailViewModel @Inject constructor(
         updated: Memory,
         personIds: List<String>,
         removedAttachmentIds: List<String>,
+        orderedExistingAttachmentIds: List<String> = emptyList(),
         onSaved: () -> Unit = {},
         onError: (String) -> Unit = {}
     ) {
@@ -252,7 +253,8 @@ class MemoryDetailViewModel @Inject constructor(
                 val result = saveMemoryUseCase(
                     memory = updated,
                     attachmentEntities = pendingSnapshot,
-                    personIds = personIds
+                    personIds = personIds,
+                    orderedExistingAttachmentIds = orderedExistingAttachmentIds
                 )
                 if (result.isSuccess) {
                     if (MemoryEditPolicy.shouldClearPendingAfterSave(true)) {

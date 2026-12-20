@@ -26,7 +26,9 @@ class SaveMemoryUseCase @Inject constructor(
     suspend operator fun invoke(
         memory: Memory,
         attachmentEntities: List<AttachmentEntity> = emptyList(),
-        personIds: List<String> = emptyList()
+        personIds: List<String> = emptyList(),
+        /** 已有附件的目标顺序（按 id）；传入后在事务内重排 createdAt，不传则保持原顺序。 */
+        orderedExistingAttachmentIds: List<String> = emptyList()
     ): Result<Unit> {
         return try {
             database.withTransaction {
@@ -43,6 +45,23 @@ class SaveMemoryUseCase @Inject constructor(
 
                 attachmentEntities.forEach { attachment ->
                     attachmentRepository.insert(attachment.copy(memoryId = memoryEntity.id))
+                }
+
+                if (orderedExistingAttachmentIds.isNotEmpty()) {
+                    val existingAttachments = attachmentRepository.getByMemoryIdOnce(memoryEntity.id)
+                        .associateBy { it.id }
+                    val orderedExisting = orderedExistingAttachmentIds
+                        .distinct()
+                        .mapNotNull { existingAttachments[it] }
+                    if (orderedExisting.size > 1) {
+                        val originalTimes = orderedExisting.map { it.createdAt }.sorted()
+                        val targetTimes = AttachmentOrderPolicy.ascendingTimes(originalTimes)
+                        orderedExisting.forEachIndexed { index, attachment ->
+                            if (attachment.createdAt != targetTimes[index]) {
+                                attachmentRepository.update(attachment.copy(createdAt = targetTimes[index]))
+                            }
+                        }
+                    }
                 }
 
                 memoryRepository.setPeople(memoryEntity.id, personIds)

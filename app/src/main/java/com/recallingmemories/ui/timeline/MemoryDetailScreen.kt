@@ -79,6 +79,7 @@ import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.model.Person
 import com.recallingmemories.domain.model.WeatherOptions
+import com.recallingmemories.domain.usecase.AttachmentOrderPolicy
 import com.recallingmemories.domain.usecase.EditHistory
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.service.VideoSupport
@@ -112,7 +113,9 @@ private data class MemoryEditDraft(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val personIds: Set<String> = emptySet(),
-    val removedAttachmentIds: Set<String> = emptySet()
+    val removedAttachmentIds: Set<String> = emptySet(),
+    /** 已有附件的展示顺序（含被移除但尚未保存的 id，恢复时保持原顺序）。 */
+    val attachmentOrder: List<String> = emptyList()
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -221,7 +224,8 @@ fun MemoryDetailScreen(
             latitude = mem.latitude,
             longitude = mem.longitude,
             personIds = mem.people.map { it.id.toString() }.toSet(),
-            removedAttachmentIds = emptySet()
+            removedAttachmentIds = emptySet(),
+            attachmentOrder = mem.attachments.map { it.id.toString() }
         )
         editHistory.reset(initial)
         editDraft = initial
@@ -316,6 +320,10 @@ fun MemoryDetailScreen(
                                         updated = updated,
                                         personIds = selectedPeople.map { it.id.toString() },
                                         removedAttachmentIds = removedIds,
+                                        orderedExistingAttachmentIds = draft.attachmentOrder.filter { id ->
+                                            id !in draft.removedAttachmentIds &&
+                                                mem.attachments.any { it.id.toString() == id }
+                                        },
                                         onSaved = { isEditing = false },
                                         onError = { message ->
                                             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -460,10 +468,13 @@ fun MemoryDetailScreen(
                     )
 
                     Spacer(modifier = Modifier.height(20.dp))
+                    val existingById = mem.attachments.associateBy { it.id.toString() }
+                    val visibleExistingIds = editDraft.attachmentOrder.filter { id ->
+                        id !in editDraft.removedAttachmentIds && existingById.containsKey(id)
+                    }
                     EditAttachmentsSection(
-                        attachments = mem.attachments.filter {
-                            it.id.toString() !in editDraft.removedAttachmentIds
-                        } + viewModel.pendingAttachments.map { MemoryMapper.toDomain(it) },
+                        attachments = visibleExistingIds.mapNotNull { existingById[it] } +
+                            viewModel.pendingAttachments.map { MemoryMapper.toDomain(it) },
                         onAddClick = { editPhotoPicker.launch("image/*") },
                         onAddVideoClick = { editVideoPicker.launch("video/*") },
                         onRecordClick = { pendingEditRecordPermission = true },
@@ -479,7 +490,33 @@ fun MemoryDetailScreen(
                                     )
                                 )
                             }
-                        }
+                        },
+                        onMoveClick = { attachment, delta ->
+                            val id = attachment.id.toString()
+                            val currentVisible = editDraft.attachmentOrder.filter { itemId ->
+                                itemId !in editDraft.removedAttachmentIds &&
+                                    existingById.containsKey(itemId)
+                            }
+                            val currentIndex = currentVisible.indexOf(id)
+                            val neighborIndex = currentIndex + delta
+                            if (currentIndex >= 0 && neighborIndex in currentVisible.indices) {
+                                val neighborId = currentVisible[neighborIndex]
+                                val fromFull = editDraft.attachmentOrder.indexOf(id)
+                                val toFull = editDraft.attachmentOrder.indexOf(neighborId)
+                                if (fromFull >= 0 && toFull >= 0) {
+                                    commitEdit(
+                                        editDraft.copy(
+                                            attachmentOrder = AttachmentOrderPolicy.move(
+                                                editDraft.attachmentOrder,
+                                                fromFull,
+                                                toFull
+                                            )
+                                        )
+                                    )
+                                }
+                            }
+                        },
+                        reorderableIds = visibleExistingIds.toSet()
                     )
 
                     Spacer(modifier = Modifier.height(32.dp))
@@ -817,7 +854,9 @@ private fun EditAttachmentsSection(
     onAddClick: () -> Unit,
     onAddVideoClick: () -> Unit,
     onRecordClick: () -> Unit,
-    onRemoveClick: (Attachment) -> Unit
+    onRemoveClick: (Attachment) -> Unit,
+    onMoveClick: ((Attachment, Int) -> Unit)? = null,
+    reorderableIds: Set<String>? = null
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -840,8 +879,18 @@ private fun EditAttachmentsSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(if (attachments.size == 1) 200.dp else 170.dp),
-            onRemoveClick = onRemoveClick
+            onRemoveClick = onRemoveClick,
+            onMove = onMoveClick,
+            reorderableIds = reorderableIds
         )
+        if (onMoveClick != null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "点击缩略图左下/右下箭头调整已有照片或视频的展示顺序（支持撤销）",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         Spacer(modifier = Modifier.height(10.dp))
     }
     Row(
