@@ -8,6 +8,7 @@ import com.recallingmemories.domain.model.SavedSearch
 import com.recallingmemories.domain.model.SearchFilters
 import com.recallingmemories.domain.model.SearchSortOrder
 import com.recallingmemories.domain.usecase.SearchHistoryPolicy
+import com.recallingmemories.domain.usecase.SavedSearchPolicy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -113,6 +114,14 @@ class SearchPreferencesService @Inject constructor(
     fun deleteSavedSearch(id: String) {
         val updated = _savedSearches.value.filterNot { it.id == id }
         if (updated.size != _savedSearches.value.size) writeSavedSearches(updated)
+    }
+
+    /** 重命名已保存搜索；空名、重名或条目不存在时返回 false。 */
+    fun renameSavedSearch(id: String, newName: String): Boolean {
+        val current = _savedSearches.value
+        val updated = SavedSearchPolicy.rename(current, id, newName) ?: return false
+        if (updated != current) writeSavedSearches(updated)
+        return true
     }
 
     companion object {

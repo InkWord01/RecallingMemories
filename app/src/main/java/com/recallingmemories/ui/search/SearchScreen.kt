@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -142,6 +143,7 @@ fun SearchScreen(
     var showClearHistoryConfirm by rememberSaveable { mutableStateOf(false) }
     var showBatchDeleteConfirm by rememberSaveable { mutableStateOf(false) }
     var showBatchTagDialog by rememberSaveable { mutableStateOf(false) }
+    var pendingRenameSavedSearch by remember { mutableStateOf<SavedSearch?>(null) }
 
     val hasConditions = query.isNotBlank() || filters.isActive
     val isFavoritesEntry = initialFavoritesOnly && filters.favoritesOnly && query.isBlank()
@@ -397,6 +399,7 @@ fun SearchScreen(
                         onRemoveHistory = viewModel::removeHistory,
                         onClearHistoryRequest = { showClearHistoryConfirm = true },
                         onApplySavedSearch = viewModel::applySavedSearch,
+                        onRenameSavedSearch = { saved -> pendingRenameSavedSearch = saved },
                         onDeleteSavedSearch = { saved ->
                             viewModel.deleteSavedSearch(saved.id)
                             Toast.makeText(context, "已删除我的搜索「${saved.name}」", Toast.LENGTH_SHORT).show()
@@ -418,6 +421,24 @@ fun SearchScreen(
                     Toast.makeText(
                         context,
                         if (ok) "已保存我的搜索「$name」" else "保存失败，请检查搜索条件",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        )
+    }
+
+    pendingRenameSavedSearch?.let { saved ->
+        RenameSavedSearchDialog(
+            saved = saved,
+            onDismiss = { pendingRenameSavedSearch = null },
+            onConfirm = { newName ->
+                pendingRenameSavedSearch = null
+                val trimmed = newName.trim()
+                viewModel.renameSavedSearch(saved.id, trimmed) { ok ->
+                    Toast.makeText(
+                        context,
+                        if (ok) "已重命名为「$trimmed」" else "重命名失败：名称为空或已存在同名搜索",
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -700,6 +721,7 @@ private fun SearchDiscoveryView(
     onRemoveHistory: (String) -> Unit,
     onClearHistoryRequest: () -> Unit,
     onApplySavedSearch: (SavedSearch) -> Unit,
+    onRenameSavedSearch: (SavedSearch) -> Unit,
     onDeleteSavedSearch: (SavedSearch) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -805,6 +827,14 @@ private fun SearchDiscoveryView(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        IconButton(onClick = { onRenameSavedSearch(saved) }) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "重命名我的搜索",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                         IconButton(onClick = { onDeleteSavedSearch(saved) }) {
                             Icon(
                                 imageVector = Icons.Default.Close,
@@ -884,6 +914,44 @@ private fun SaveSearchDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = trimmed.isNotEmpty(),
+                onClick = { onConfirm(trimmed) }
+            ) {
+                Text("保存")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消")
+            }
+        }
+    )
+}
+
+@Composable
+private fun RenameSavedSearchDialog(
+    saved: SavedSearch,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var name by remember(saved.id) { mutableStateOf(saved.name) }
+    val trimmed = name.trim()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("重命名我的搜索") },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                label = { Text("名称") },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
         },
         confirmButton = {
             TextButton(

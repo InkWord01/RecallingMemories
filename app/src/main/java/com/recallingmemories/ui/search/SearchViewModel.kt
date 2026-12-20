@@ -246,6 +246,10 @@ class SearchViewModel @Inject constructor(
         searchPreferencesService.deleteSavedSearch(id)
     }
 
+    fun renameSavedSearch(id: String, newName: String, onResult: (Boolean) -> Unit = {}) {
+        onResult(searchPreferencesService.renameSavedSearch(id, newName))
+    }
+
     /** 进入多选模式；没有搜索结果时不进入。 */
     fun enterSelectionMode() {
         if (_results.value.isEmpty()) return
