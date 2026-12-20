@@ -13,6 +13,8 @@ import com.recallingmemories.domain.model.SearchSortOrder
 import com.recallingmemories.domain.usecase.SearchDateRangePolicy
 import com.recallingmemories.domain.usecase.SearchHistoryPolicy
 import com.recallingmemories.domain.usecase.SearchMemoriesUseCase
+import com.recallingmemories.domain.usecase.SearchSelectionPolicy
+import com.recallingmemories.domain.usecase.TagOperations
 import com.recallingmemories.service.SearchPreferencesService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -59,6 +61,13 @@ class SearchViewModel @Inject constructor(
     /** 可筛选的人物列表（按 id 去重）。 */
     private val _peopleOptions = MutableStateFlow<List<Person>>(emptyList())
     val peopleOptions: StateFlow<List<Person>> = _peopleOptions.asStateFlow()
+
+    /** 搜索结果多选批量操作状态。 */
+    private val _selectionMode = MutableStateFlow(false)
+    val selectionMode: StateFlow<Boolean> = _selectionMode.asStateFlow()
+
+    private val _selectedIds = MutableStateFlow<Set<String>>(emptySet())
+    val selectedIds: StateFlow<Set<String>> = _selectedIds.asStateFlow()
 
     private var allMemories: List<Memory> = emptyList()
     private var searchJob: Job? = null
@@ -198,6 +207,69 @@ class SearchViewModel @Inject constructor(
         searchPreferencesService.deleteSavedSearch(id)
     }
 
+    /** 进入多选模式；没有搜索结果时不进入。 */
+    fun enterSelectionMode() {
+        if (_results.value.isEmpty()) return
+        _selectionMode.value = true
+    }
+
+    fun exitSelectionMode() {
+        _selectionMode.value = false
+        _selectedIds.value = emptySet()
+    }
+
+    fun toggleSelection(memoryId: String) {
+        if (!_selectionMode.value) return
+        _selectedIds.value = SearchSelectionPolicy.toggle(_selectedIds.value, memoryId)
+    }
+
+    fun toggleSelectAllVisible() {
+        val visibleIds = _results.value.map { it.id.toString() }
+        if (visibleIds.isEmpty()) return
+        _selectedIds.value = if (SearchSelectionPolicy.allSelected(_selectedIds.value, visibleIds)) {
+            emptySet()
+        } else {
+            visibleIds.toSet()
+        }
+    }
+
+    /** 批量删除已选记忆（同时清理附件文件），完成后退出多选并返回实际删除条数。 */
+    fun deleteSelected(onResult: (Int) -> Unit = {}) {
+        val ids = _selectedIds.value.toList()
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            val deleted = withContext(Dispatchers.IO) {
+                ids.count { id ->
+                    runCatching { memoryRepository.deleteById(id) }.isSuccess
+                }
+            }
+            _selectedIds.value = emptySet()
+            _selectionMode.value = false
+            onResult(deleted)
+        }
+    }
+
+    /** 批量为已选记忆追加同一标签；全部已包含该标签时仍保留多选便于继续操作。 */
+    fun addTagToSelected(rawTag: String, onResult: (success: Boolean, updatedCount: Int) -> Unit = { _, _ -> }) {
+        val tag = TagOperations.normalizeTag(rawTag)
+        val ids = _selectedIds.value.toList()
+        if (tag == null || ids.isEmpty()) {
+            onResult(false, 0)
+            return
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { memoryRepository.addTagToMemories(ids, tag) }
+            }
+            val updated = result.getOrDefault(0)
+            if (updated > 0) {
+                _selectedIds.value = emptySet()
+                _selectionMode.value = false
+            }
+            onResult(result.isSuccess, updated)
+        }
+    }
+
     private fun updateFilters(filters: SearchFilters) {
         _filters.value = filters
         if (!hasActiveQuery()) {
@@ -211,6 +283,8 @@ class SearchViewModel @Inject constructor(
         searchJob?.cancel()
         _results.value = emptyList()
         _hasSearched.value = false
+        _selectionMode.value = false
+        _selectedIds.value = emptySet()
     }
 
     private fun hasActiveQuery(): Boolean =
@@ -242,6 +316,9 @@ class SearchViewModel @Inject constructor(
             ) {
                 _results.value = matched
                 _hasSearched.value = true
+                val visibleIds = matched.map { it.id.toString() }
+                _selectedIds.value = SearchSelectionPolicy.prune(_selectedIds.value, visibleIds)
+                if (visibleIds.isEmpty()) _selectionMode.value = false
             }
         }
     }

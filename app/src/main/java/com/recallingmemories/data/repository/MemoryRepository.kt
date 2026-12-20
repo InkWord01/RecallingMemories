@@ -84,6 +84,29 @@ class MemoryRepository @Inject constructor(
     }
 
     /**
+     * 在单个数据库事务内为多条记忆追加同一标签（自动去重），返回实际更新的记忆条数。
+     * 已包含该标签的记忆不重复写入，也不影响其他标签。
+     */
+    suspend fun addTagToMemories(memoryIds: Collection<String>, tag: String): Int {
+        val normalized = TagOperations.normalizeTag(tag) ?: return 0
+        if (memoryIds.isEmpty()) return 0
+        val updatedCount = database.withTransaction {
+            var updated = 0
+            memoryIds.distinct().forEach { id ->
+                val entity = memoryDao.getById(id) ?: return@forEach
+                val currentTags = MemoryMapper.decodeTags(entity.tags)
+                if (normalized !in currentTags) {
+                    memoryDao.updateTags(entity.id, MemoryMapper.encodeTags(currentTags + normalized))
+                    updated++
+                }
+            }
+            updated
+        }
+        if (updatedCount > 0) refreshWidgetSafely()
+        return updatedCount
+    }
+
+    /**
      * 在单个数据库事务内删除标签关联（不删除记忆本身），返回被更新的记忆条数。
      */
     suspend fun deleteTag(tag: String): Int {

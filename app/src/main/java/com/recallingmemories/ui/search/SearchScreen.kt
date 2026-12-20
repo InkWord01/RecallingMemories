@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -87,6 +88,7 @@ import com.recallingmemories.domain.model.SavedSearch
 import com.recallingmemories.domain.model.SearchDatePreset
 import com.recallingmemories.domain.model.SearchFilters
 import com.recallingmemories.domain.model.SearchSortOrder
+import com.recallingmemories.domain.usecase.SearchSelectionPolicy
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.ui.component.PhotoThumbnail
 import com.recallingmemories.ui.component.EmptyStateView
@@ -111,11 +113,19 @@ fun SearchScreen(
     val peopleOptions by viewModel.peopleOptions.collectAsState()
     val history by viewModel.history.collectAsState()
     val savedSearches by viewModel.savedSearches.collectAsState()
+    val selectionMode by viewModel.selectionMode.collectAsState()
+    val selectedIds by viewModel.selectedIds.collectAsState()
+    val allVisibleSelected = SearchSelectionPolicy.allSelected(
+        selected = selectedIds,
+        visibleIds = results.map { it.id.toString() }
+    )
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
 
     var showSaveDialog by rememberSaveable { mutableStateOf(false) }
     var showClearHistoryConfirm by rememberSaveable { mutableStateOf(false) }
+    var showBatchDeleteConfirm by rememberSaveable { mutableStateOf(false) }
+    var showBatchTagDialog by rememberSaveable { mutableStateOf(false) }
 
     val hasConditions = query.isNotBlank() || filters.isActive
     val defaultSaveName = remember(query, filters) {
@@ -134,13 +144,50 @@ fun SearchScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("搜索") },
+                title = {
+                    if (selectionMode) {
+                        Text(
+                            text = "已选 ${selectedIds.size} 条",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    } else {
+                        Text("搜索")
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
                 ),
                 navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    IconButton(onClick = {
+                        if (selectionMode) viewModel.exitSelectionMode() else onBackClick()
+                    }) {
+                        Icon(
+                            imageVector = if (selectionMode) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = if (selectionMode) "退出多选" else "返回"
+                        )
+                    }
+                },
+                actions = {
+                    if (selectionMode) {
+                        TextButton(onClick = viewModel::toggleSelectAllVisible) {
+                            Text(if (allVisibleSelected) "取消全选" else "全选")
+                        }
+                        TextButton(
+                            onClick = { showBatchTagDialog = true },
+                            enabled = selectedIds.isNotEmpty()
+                        ) {
+                            Text("加标签")
+                        }
+                        IconButton(
+                            onClick = { showBatchDeleteConfirm = true },
+                            enabled = selectedIds.isNotEmpty()
+                        ) {
+                            Icon(Icons.Default.DeleteOutline, contentDescription = "批量删除")
+                        }
+                    } else if (hasSearched && results.isNotEmpty()) {
+                        TextButton(onClick = viewModel::enterSelectionMode) {
+                            Text("多选")
+                        }
                     }
                 }
             )
@@ -236,13 +283,21 @@ fun SearchScreen(
                         )
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
                             items(results, key = { it.id }) { memory ->
+                                val id = memory.id.toString()
                                 SearchResultRow(
                                     memory = memory,
                                     keyword = query,
+                                    selectionMode = selectionMode,
+                                    selected = id in selectedIds,
                                     onClick = {
-                                        viewModel.recordCurrentKeyword()
-                                        onMemoryClick(memory.id.toString())
-                                    }
+                                        if (selectionMode) {
+                                            viewModel.toggleSelection(id)
+                                        } else {
+                                            viewModel.recordCurrentKeyword()
+                                            onMemoryClick(id)
+                                        }
+                                    },
+                                    onToggleSelect = { viewModel.toggleSelection(id) }
                                 )
                                 HorizontalDivider(
                                     modifier = Modifier.padding(horizontal = 16.dp),
@@ -333,6 +388,78 @@ fun SearchScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showClearHistoryConfirm = false }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+
+    if (showBatchDeleteConfirm) {
+        val count = selectedIds.size
+        AlertDialog(
+            onDismissRequest = { showBatchDeleteConfirm = false },
+            title = { Text("删除已选的 $count 条记忆？") },
+            text = { Text("将同时删除这些记忆的附件文件，删除后无法恢复。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showBatchDeleteConfirm = false
+                    viewModel.deleteSelected { deleted ->
+                        Toast.makeText(context, "已删除 $deleted 条记忆", Toast.LENGTH_SHORT).show()
+                    }
+                }) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBatchDeleteConfirm = false }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+
+    if (showBatchTagDialog) {
+        var batchTag by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showBatchTagDialog = false },
+            title = { Text("为已选记忆添加标签") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "共 ${selectedIds.size} 条记忆，将追加同一个标签（已包含该标签的记忆不会重复添加）。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = batchTag,
+                        onValueChange = { batchTag = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        placeholder = { Text("输入标签名") }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = batchTag.isNotBlank(),
+                    onClick = {
+                        val tag = batchTag.trim()
+                        showBatchTagDialog = false
+                        viewModel.addTagToSelected(tag) { success, updated ->
+                            val message = when {
+                                !success -> "添加标签失败，请重试"
+                                updated == 0 -> "所选记忆已包含标签「$tag」"
+                                else -> "已为 $updated 条记忆添加标签「$tag」"
+                            }
+                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                ) {
+                    Text("添加")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBatchTagDialog = false }) {
                     Text("取消")
                 }
             }
@@ -699,7 +826,10 @@ private fun SaveSearchDialog(
 private fun SearchResultRow(
     memory: Memory,
     keyword: String,
-    onClick: () -> Unit
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onClick: () -> Unit,
+    onToggleSelect: () -> Unit = {}
 ) {
     val photo = remember(memory.attachments) {
         memory.attachments
@@ -719,6 +849,13 @@ private fun SearchResultRow(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (selectionMode) {
+            Checkbox(
+                checked = selected,
+                onCheckedChange = { onToggleSelect() },
+                modifier = Modifier.align(Alignment.CenterVertically)
+            )
+        }
         if (photo != null && imagePath.isNotBlank()) {
             Box(
                 modifier = Modifier
