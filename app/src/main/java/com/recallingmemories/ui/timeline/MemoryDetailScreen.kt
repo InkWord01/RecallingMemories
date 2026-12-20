@@ -57,7 +57,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -80,6 +79,7 @@ import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.model.Person
 import com.recallingmemories.domain.model.WeatherOptions
+import com.recallingmemories.domain.usecase.EditHistory
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.service.VideoSupport
 import com.recallingmemories.ui.component.AudioAttachmentItem
@@ -100,6 +100,20 @@ import java.util.Date
 import java.util.Locale
 
 private val MOOD_OPTIONS = listOf("平静", "愉悦", "舒畅", "忧郁", "低落", "顿悟", "激动", "怅然", "温柔")
+
+/** 编辑态的可撤销字段快照；新增/移除新附件文件不可撤销，本快照只覆盖文本与元数据。 */
+private data class MemoryEditDraft(
+    val text: String = "",
+    val tags: List<String> = emptyList(),
+    val mood: String? = null,
+    val weather: String? = null,
+    val timestamp: Long = 0L,
+    val locationName: String = "",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val personIds: Set<String> = emptySet(),
+    val removedAttachmentIds: Set<String> = emptySet()
+)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -143,18 +157,10 @@ fun MemoryDetailScreen(
     var fullscreenImage by remember { mutableStateOf<File?>(null) }
 
     // 编辑态字段
-    var editText by remember { mutableStateOf("") }
-    var editTags by remember { mutableStateOf(listOf<String>()) }
+    var editDraft by remember { mutableStateOf(MemoryEditDraft()) }
+    val editHistory = remember { EditHistory<MemoryEditDraft>(maxSteps = 30) }
     var newTag by remember { mutableStateOf("") }
-    var editMood by remember { mutableStateOf<String?>(null) }
-    var editWeather by remember { mutableStateOf<String?>(null) }
-    var editTimestamp by remember { mutableLongStateOf(0L) }
-    var editLocationName by remember { mutableStateOf("") }
-    var editLatitude by remember { mutableStateOf<Double?>(null) }
-    var editLongitude by remember { mutableStateOf<Double?>(null) }
     var showMapPicker by rememberSaveable { mutableStateOf(false) }
-    var editPersonIds by remember { mutableStateOf(setOf<String>()) }
-    var editRemovedAttachmentIds by remember { mutableStateOf(setOf<String>()) }
     var pendingEditRecordPermission by remember { mutableStateOf(false) }
     var showEditRecordingDialog by remember { mutableStateOf(false) }
 
@@ -178,28 +184,48 @@ fun MemoryDetailScreen(
         }
     }
 
+    fun commitEdit(next: MemoryEditDraft, coalesceKey: String? = null) {
+        if (editHistory.commit(next, coalesceKey)) {
+            editDraft = next
+        }
+    }
+
+    fun undoEdit() {
+        editHistory.undo()?.let { editDraft = it }
+    }
+
+    fun redoEdit() {
+        editHistory.redo()?.let { editDraft = it }
+    }
+
     fun cancelEditing() {
         viewModel.cancelAudioRecording()
         showEditRecordingDialog = false
         pendingEditRecordPermission = false
         viewModel.discardPendingAttachments()
-        editRemovedAttachmentIds = emptySet()
+        editHistory.reset(MemoryEditDraft())
+        editDraft = MemoryEditDraft()
+        newTag = ""
         isEditing = false
     }
 
     fun enterEditMode(mem: Memory) {
         viewModel.discardPendingAttachments()
-        editText = mem.text
-        editTags = mem.tags
-        editMood = mem.moodTag
-        editWeather = WeatherOptions.fromCode(mem.weatherIcon)?.code
+        val initial = MemoryEditDraft(
+            text = mem.text,
+            tags = mem.tags,
+            mood = mem.moodTag,
+            weather = WeatherOptions.fromCode(mem.weatherIcon)?.code,
+            timestamp = mem.createdAt.time,
+            locationName = mem.locationName.orEmpty(),
+            latitude = mem.latitude,
+            longitude = mem.longitude,
+            personIds = mem.people.map { it.id.toString() }.toSet(),
+            removedAttachmentIds = emptySet()
+        )
+        editHistory.reset(initial)
+        editDraft = initial
         newTag = ""
-        editTimestamp = mem.createdAt.time
-        editLocationName = mem.locationName.orEmpty()
-        editLatitude = mem.latitude
-        editLongitude = mem.longitude
-        editPersonIds = mem.people.map { it.id.toString() }.toSet()
-        editRemovedAttachmentIds = emptySet()
         isEditing = true
     }
 
@@ -255,10 +281,11 @@ fun MemoryDetailScreen(
                             enabled = !isSaving,
                             onClick = {
                                 memory?.let { mem ->
-                                    val trimmedLocation = editLocationName.trim().takeIf { it.isNotBlank() }
+                                    val draft = editDraft
+                                    val trimmedLocation = draft.locationName.trim().takeIf { it.isNotBlank() }
                                     val locationNameChanged = trimmedLocation != mem.locationName
-                                    val pickedLatitude = editLatitude
-                                    val pickedLongitude = editLongitude
+                                    val pickedLatitude = draft.latitude
+                                    val pickedLongitude = draft.longitude
                                     val hasPickedCoordinates = pickedLatitude != null && pickedLongitude != null
                                     val finalLatitude = when {
                                         hasPickedCoordinates -> pickedLatitude
@@ -270,20 +297,20 @@ fun MemoryDetailScreen(
                                         trimmedLocation == null && !locationNameChanged -> mem.longitude
                                         else -> null
                                     }
-                                    val selectedPeople = allPeople.filter { it.id.toString() in editPersonIds }
+                                    val selectedPeople = allPeople.filter { it.id.toString() in draft.personIds }
                                     val updated = mem.copy(
-                                        text = editText,
-                                        tags = editTags,
-                                        moodTag = editMood,
-                                        weatherIcon = editWeather,
-                                        createdAt = Date(editTimestamp.takeIf { it > 0L } ?: mem.createdAt.time),
+                                        text = draft.text,
+                                        tags = draft.tags,
+                                        moodTag = draft.mood,
+                                        weatherIcon = draft.weather,
+                                        createdAt = Date(draft.timestamp.takeIf { it > 0L } ?: mem.createdAt.time),
                                         locationName = trimmedLocation,
                                         latitude = finalLatitude,
                                         longitude = finalLongitude,
                                         people = selectedPeople
                                     )
                                     val removedIds = mem.attachments
-                                        .filter { it.id.toString() in editRemovedAttachmentIds }
+                                        .filter { it.id.toString() in draft.removedAttachmentIds }
                                         .map { it.id.toString() }
                                     viewModel.saveEdits(
                                         updated = updated,
@@ -336,47 +363,84 @@ fun MemoryDetailScreen(
             ) {
                 if (isEditing) {
                     DateTimeCard(
-                        initialTimestamp = editTimestamp.takeIf { it > 0L } ?: mem.createdAt.time,
-                        onTimestampChanged = { editTimestamp = it }
+                        initialTimestamp = editDraft.timestamp.takeIf { it > 0L } ?: mem.createdAt.time,
+                        onTimestampChanged = { commitEdit(editDraft.copy(timestamp = it)) }
                     )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = { undoEdit() },
+                            enabled = editHistory.canUndo && !isSaving,
+                            modifier = Modifier.height(40.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            shape = RoundedCornerShape(AppRadius.chip)
+                        ) {
+                            Text("撤销", fontSize = 13.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { redoEdit() },
+                            enabled = editHistory.canRedo && !isSaving,
+                            modifier = Modifier.height(40.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            shape = RoundedCornerShape(AppRadius.chip)
+                        ) {
+                            Text("重做", fontSize = 13.sp)
+                        }
+                        Text(
+                            text = if (editHistory.canUndo) "可撤销 ${editHistory.undoDepth} 步" else "编辑可撤销/重做",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(16.dp))
 
                     EditContent(
-                        text = editText,
-                        onTextChange = { editText = it },
-                        tags = editTags,
-                        onRemoveTag = { editTags = editTags - it },
+                        text = editDraft.text,
+                        onTextChange = { commitEdit(editDraft.copy(text = it), coalesceKey = "text") },
+                        tags = editDraft.tags,
+                        onRemoveTag = { tag ->
+                            commitEdit(editDraft.copy(tags = editDraft.tags - tag))
+                        },
                         newTag = newTag,
                         onNewTagChange = { newTag = it },
                         onAddTag = {
                             val t = newTag.trim()
-                            if (t.isNotBlank() && t !in editTags) {
-                                editTags = editTags + t
+                            if (t.isNotBlank() && t !in editDraft.tags) {
+                                commitEdit(editDraft.copy(tags = editDraft.tags + t))
                                 newTag = ""
                             }
                         },
-                        mood = editMood,
-                        onMoodChange = { editMood = if (editMood == it) null else it },
-                        weather = editWeather,
-                        onWeatherChange = { editWeather = it }
+                        mood = editDraft.mood,
+                        onMoodChange = { mood ->
+                            commitEdit(editDraft.copy(mood = if (editDraft.mood == mood) null else mood))
+                        },
+                        weather = editDraft.weather,
+                        onWeatherChange = { weather -> commitEdit(editDraft.copy(weather = weather)) }
                     )
 
                     Spacer(modifier = Modifier.height(20.dp))
                     EditLocationSection(
-                        locationName = editLocationName,
-                        latitude = editLatitude,
-                        longitude = editLongitude,
+                        locationName = editDraft.locationName,
+                        latitude = editDraft.latitude,
+                        longitude = editDraft.longitude,
                         onLocationNameChange = { newName ->
-                            editLocationName = newName
                             // 手动改文字后旧坐标不再可信，清空等待重新地图选点或保存为纯文字地点。
-                            editLatitude = null
-                            editLongitude = null
+                            commitEdit(
+                                editDraft.copy(locationName = newName, latitude = null, longitude = null),
+                                coalesceKey = "location"
+                            )
                         },
                         onClearLocation = {
-                            editLocationName = ""
-                            editLatitude = null
-                            editLongitude = null
+                            commitEdit(editDraft.copy(locationName = "", latitude = null, longitude = null))
                         },
                         onMapPickClick = { showMapPicker = true }
                     )
@@ -384,16 +448,21 @@ fun MemoryDetailScreen(
                     Spacer(modifier = Modifier.height(20.dp))
                     EditPeopleSection(
                         allPeople = allPeople,
-                        selectedIds = editPersonIds,
+                        selectedIds = editDraft.personIds,
                         onToggle = { id ->
-                            editPersonIds = if (id in editPersonIds) editPersonIds - id else editPersonIds + id
+                            val nextIds = if (id in editDraft.personIds) {
+                                editDraft.personIds - id
+                            } else {
+                                editDraft.personIds + id
+                            }
+                            commitEdit(editDraft.copy(personIds = nextIds))
                         }
                     )
 
                     Spacer(modifier = Modifier.height(20.dp))
                     EditAttachmentsSection(
                         attachments = mem.attachments.filter {
-                            it.id.toString() !in editRemovedAttachmentIds
+                            it.id.toString() !in editDraft.removedAttachmentIds
                         } + viewModel.pendingAttachments.map { MemoryMapper.toDomain(it) },
                         onAddClick = { editPhotoPicker.launch("image/*") },
                         onAddVideoClick = { editVideoPicker.launch("video/*") },
@@ -404,7 +473,11 @@ fun MemoryDetailScreen(
                             if (pending != null) {
                                 viewModel.removePendingAttachment(pending)
                             } else {
-                                editRemovedAttachmentIds = editRemovedAttachmentIds + id
+                                commitEdit(
+                                    editDraft.copy(
+                                        removedAttachmentIds = editDraft.removedAttachmentIds + id
+                                    )
+                                )
                             }
                         }
                     )
@@ -427,15 +500,19 @@ fun MemoryDetailScreen(
 
     if (showMapPicker) {
         MapPickerDialog(
-            initialLatitude = editLatitude,
-            initialLongitude = editLongitude,
-            initialName = editLocationName.takeIf { it.isNotBlank() },
+            initialLatitude = editDraft.latitude,
+            initialLongitude = editDraft.longitude,
+            initialName = editDraft.locationName.takeIf { it.isNotBlank() },
             onDismiss = { showMapPicker = false },
             onPicked = { picked ->
                 showMapPicker = false
-                editLocationName = picked.name
-                editLatitude = picked.latitude
-                editLongitude = picked.longitude
+                commitEdit(
+                    editDraft.copy(
+                        locationName = picked.name,
+                        latitude = picked.latitude,
+                        longitude = picked.longitude
+                    )
+                )
                 Toast.makeText(context, "已选择地点：${picked.name}", Toast.LENGTH_SHORT).show()
             }
         )
