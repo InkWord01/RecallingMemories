@@ -7,6 +7,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.recallingmemories.domain.usecase.ReminderPolicy
+import com.recallingmemories.service.AutoBackupService
 import com.recallingmemories.service.NotificationSettingsService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.TimeUnit
@@ -16,13 +17,15 @@ import javax.inject.Singleton
 @Singleton
 class WorkScheduler @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val notificationSettingsService: NotificationSettingsService
+    private val notificationSettingsService: NotificationSettingsService,
+    private val autoBackupService: AutoBackupService
 ) {
     companion object {
         private const val DAILY_CHECK_WORK = "daily_check_work"
         private const val DAILY_REMINDER_WORK = "daily_reminder_work"
         private const val WEEKLY_DIGEST_WORK = "weekly_digest_work"
         private const val CATCH_UP_REMINDER_WORK = "catch_up_reminder_work"
+        private const val AUTO_BACKUP_WORK = "auto_backup_work"
     }
 
     fun scheduleDailyCheck() {
@@ -103,6 +106,36 @@ class WorkScheduler @Inject constructor(
 
     fun cancelCatchUpReminder() {
         WorkManager.getInstance(context).cancelUniqueWork(CATCH_UP_REMINDER_WORK)
+    }
+
+    /**
+     * 每日自动备份到用户选择的文件夹。首次约 1 小时后执行，之后每 24 小时一次；
+     * 用户刚开启时用 CANCEL_AND_REENQUEUE 立即重排，App 启动恢复时保持已有队列不动。
+     */
+    fun scheduleAutoBackup(forceReschedule: Boolean = false) {
+        if (!autoBackupService.isEnabled || !autoBackupService.isConfigured) {
+            cancelAutoBackup()
+            return
+        }
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.NOT_REQUIRED)
+            .build()
+        val work = PeriodicWorkRequestBuilder<AutoBackupWorker>(
+            1, TimeUnit.DAYS
+        )
+            .setConstraints(constraints)
+            .setInitialDelay(1, TimeUnit.HOURS)
+            .build()
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            AUTO_BACKUP_WORK,
+            if (forceReschedule) ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE
+            else ExistingPeriodicWorkPolicy.KEEP,
+            work
+        )
+    }
+
+    fun cancelAutoBackup() {
+        WorkManager.getInstance(context).cancelUniqueWork(AUTO_BACKUP_WORK)
     }
 
     /**

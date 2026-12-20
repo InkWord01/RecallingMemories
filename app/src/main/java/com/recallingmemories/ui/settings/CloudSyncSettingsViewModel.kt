@@ -6,10 +6,13 @@ import androidx.lifecycle.viewModelScope
 import com.recallingmemories.domain.model.CloudDownloadOutcome
 import com.recallingmemories.domain.model.CloudSyncResult
 import com.recallingmemories.domain.usecase.CloudSyncPolicy
+import com.recallingmemories.service.AutoBackupOutcome
+import com.recallingmemories.service.AutoBackupService
 import com.recallingmemories.service.BackupInspection
 import com.recallingmemories.service.BackupService
 import com.recallingmemories.service.CloudSyncManager
 import com.recallingmemories.service.CloudSyncService
+import com.recallingmemories.worker.WorkScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,8 +23,10 @@ import javax.inject.Inject
 @HiltViewModel
 class CloudSyncSettingsViewModel @Inject constructor(
     val cloudSyncService: CloudSyncService,
+    val autoBackupService: AutoBackupService,
     private val backupService: BackupService,
-    private val cloudSyncManager: CloudSyncManager
+    private val cloudSyncManager: CloudSyncManager,
+    private val workScheduler: WorkScheduler
 ) : ViewModel() {
 
     private val _backupBusy = MutableStateFlow(false)
@@ -122,6 +127,68 @@ class CloudSyncSettingsViewModel @Inject constructor(
             val ok = cloudSyncManager.restoreDownloadedBackup(passphrase)
             _backupBusy.value = false
             onResult(ok)
+        }
+    }
+
+    /** 保存自动备份文件夹；失败返回错误文案。 */
+    fun saveAutoBackupFolder(uri: Uri, label: String, onResult: (String?) -> Unit) {
+        if (autoBackupService.saveFolder(uri, label)) {
+            onResult(null)
+        } else {
+            onResult("无法持久化文件夹访问权限，请重新选择文件夹")
+        }
+    }
+
+    /** 保存自动备份口令（至少 6 位，Keystore 加密落盘）；成功返回 null。 */
+    fun saveAutoBackupPassword(password: String, confirm: String, onResult: (String?) -> Unit) {
+        if (password != confirm) {
+            onResult("两次输入的口令不一致")
+            return
+        }
+        CloudSyncPolicy.validateSyncPassphrase(password)?.let {
+            onResult(it)
+            return
+        }
+        if (autoBackupService.savePassword(password)) {
+            onResult(null)
+        } else {
+            onResult("备份口令加密保存失败，请重试")
+        }
+    }
+
+    fun setAutoBackupEnabled(enabled: Boolean, onResult: (String?) -> Unit) {
+        if (enabled) {
+            if (!autoBackupService.hasFolder) {
+                onResult("请先选择自动备份文件夹")
+                return
+            }
+            if (!autoBackupService.hasPassword) {
+                onResult("请先设置自动备份口令")
+                return
+            }
+        }
+        autoBackupService.setEnabled(enabled)
+        if (enabled) {
+            workScheduler.scheduleAutoBackup(forceReschedule = true)
+        } else {
+            workScheduler.cancelAutoBackup()
+        }
+        onResult(null)
+    }
+
+    fun clearAutoBackupConfig() {
+        autoBackupService.setEnabled(false)
+        workScheduler.cancelAutoBackup()
+        autoBackupService.clearConfig()
+    }
+
+    fun runAutoBackupNow(onResult: (AutoBackupOutcome) -> Unit) {
+        if (_backupBusy.value) return
+        viewModelScope.launch {
+            _backupBusy.value = true
+            val outcome = autoBackupService.backupNow()
+            _backupBusy.value = false
+            onResult(outcome)
         }
     }
 }

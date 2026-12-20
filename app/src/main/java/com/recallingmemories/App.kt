@@ -9,6 +9,7 @@ import coil.memory.MemoryCache
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.recallingmemories.service.AttachmentStore
+import com.recallingmemories.service.AutoBackupService
 import com.recallingmemories.service.BackupService
 import com.recallingmemories.domain.model.UpdateCheckState
 import com.recallingmemories.service.NotificationService
@@ -43,6 +44,9 @@ class App : Application(), Configuration.Provider, ImageLoaderFactory {
 
     @Inject
     lateinit var backupService: BackupService
+
+    @Inject
+    lateinit var autoBackupService: AutoBackupService
 
     @Inject
     lateinit var widgetSnapshotPublisher: WidgetSnapshotPublisher
@@ -159,6 +163,10 @@ class App : Application(), Configuration.Provider, ImageLoaderFactory {
             // 连续多日未记录补记提醒按偏好调度（默认关），与每日提醒共用设定时间。
             if (notificationSettingsService.catchUpReminderEnabled) {
                 workScheduler.scheduleCatchUpReminder()
+            }
+            // 每日自动备份到指定文件夹（默认关，需用户选择目录并设置备份口令）。
+            if (autoBackupService.isEnabled && autoBackupService.isConfigured) {
+                workScheduler.scheduleAutoBackup()
             }
         } catch (t: Throwable) {
             Log.e("App", "调度后台任务失败", t)

@@ -107,6 +107,40 @@ fun CloudSyncSettingsScreen(
     var cloudRestorePassphrase by remember { mutableStateOf("") }
     var cloudRestoreChecked by remember { mutableStateOf(false) }
 
+    // 自动备份到指定文件夹状态
+    val autoBackupService = viewModel.autoBackupService
+    var autoBackupEnabled by remember { mutableStateOf(autoBackupService.isEnabled) }
+    var autoBackupFolderLabel by remember { mutableStateOf(autoBackupService.folderLabel) }
+    var hasAutoBackupFolder by remember { mutableStateOf(autoBackupService.hasFolder) }
+    var hasAutoBackupPassword by remember { mutableStateOf(autoBackupService.hasPassword) }
+    var lastAutoBackupAt by remember { mutableStateOf(autoBackupService.lastBackupAt) }
+    var lastAutoBackupMessage by remember { mutableStateOf(autoBackupService.lastMessage) }
+    var lastAutoBackupSuccess by remember { mutableStateOf(autoBackupService.lastSuccess) }
+    var showAutoPassDialog by remember { mutableStateOf(false) }
+    var autoPassInput by remember { mutableStateOf("") }
+    var autoPassConfirmInput by remember { mutableStateOf("") }
+    var autoPassError by remember { mutableStateOf<String?>(null) }
+
+    val autoBackupFolderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            val label = uri.lastPathSegment
+                ?.substringAfterLast(':')
+                ?.takeIf { it.isNotBlank() }
+                ?: "已选择的文件夹"
+            viewModel.saveAutoBackupFolder(uri, label) { error ->
+                if (error == null) {
+                    hasAutoBackupFolder = true
+                    autoBackupFolderLabel = autoBackupService.folderLabel
+                    toastMsg = "已选择自动备份文件夹：${autoBackupService.folderLabel}"
+                } else {
+                    toastMsg = error
+                }
+            }
+        }
+    }
+
     fun resetRestoreState() {
         pendingRestoreUri = null
         restorePreview = null
@@ -380,10 +414,123 @@ fun CloudSyncSettingsScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            // 自动备份到指定文件夹（本地/网盘同步目录）
+            SectionHeader(title = "自动备份到指定文件夹")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .background(
+                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "开启后每天自动生成一份完整加密备份并写入你选择的文件夹（如手机文档或网盘同步目录），只保留最近 7 份自动备份，不会删除该文件夹中的其他文件。恢复时请在「从备份恢复」选择对应 zip 并输入下方设置的备份口令。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = !backupBusy) { autoBackupFolderPicker.launch(null) }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "备份文件夹", style = MaterialTheme.typography.bodyLarge)
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (hasAutoBackupFolder) autoBackupFolderLabel.ifBlank { "已选择的文件夹" } else "未选择，点击选择文件夹",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = !backupBusy) {
+                        autoPassInput = ""
+                        autoPassConfirmInput = ""
+                        autoPassError = null
+                        showAutoPassDialog = true
+                    }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "自动备份口令", style = MaterialTheme.typography.bodyLarge)
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (hasAutoBackupPassword) "已设置（Android Keystore 加密保存）" else "未设置，点击设置至少 6 位口令",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            SettingToggleItem(
+                title = "启用每日自动备份",
+                subtitle = if (autoBackupEnabled) "已开启：每天后台自动备份一次" else "已关闭：仍可点击下方「立即备份」手动执行",
+                checked = autoBackupEnabled,
+                onCheckedChange = { checked ->
+                    viewModel.setAutoBackupEnabled(checked) { error ->
+                        if (error == null) {
+                            autoBackupEnabled = checked
+                            toastMsg = if (checked) "已开启每日自动备份" else "已关闭自动备份"
+                        } else {
+                            toastMsg = error
+                        }
+                    }
+                }
+            )
+            CloudActionRow(
+                title = "立即备份",
+                subtitle = "立即生成加密备份写入所选文件夹，可用来验证文件夹权限",
+                enabled = hasAutoBackupFolder && hasAutoBackupPassword,
+                busy = backupBusy,
+                disabledHint = "请先选择备份文件夹并设置自动备份口令",
+                onClick = {
+                    viewModel.runAutoBackupNow { outcome ->
+                        lastAutoBackupAt = autoBackupService.lastBackupAt
+                        lastAutoBackupMessage = outcome.message
+                        lastAutoBackupSuccess = outcome.success
+                        toastMsg = outcome.message
+                    }
+                }
+            )
+            if (lastAutoBackupAt > 0L) {
+                Text(
+                    text = "上次备份：${formatBackupTime(lastAutoBackupAt)} · $lastAutoBackupMessage",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (lastAutoBackupSuccess) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
             // 隐私说明 Section
             SectionHeader(title = "隐私说明")
             Text(
-                text = "您的记忆与附件默认只保存在本机，应用不会主动上传。只有你开启「启用云同步」并点击上传/下载时才会访问你配置的 WebDAV；关闭开关后不会发起任何网络请求。WebDAV 应用密码使用 Android Keystore 加密保存在本机，同步口令仅用于本次端到端加密、不落盘。安装包已关闭 Android 系统自动云备份。",
+                text = "您的记忆与附件默认只保存在本机，应用不会主动上传。只有你开启「启用云同步」并点击上传/下载时才会访问你配置的 WebDAV；关闭开关后不会发起任何网络请求。WebDAV 应用密码使用 Android Keystore 加密保存在本机，同步口令仅用于本次端到端加密、不落盘。自动备份仅写入你通过系统文件夹选择器指定的目录，备份文件同样使用 AES-256-GCM 加密，自动备份口令加密保存在本机。安装包已关闭 Android 系统自动云备份。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
@@ -702,6 +849,94 @@ fun CloudSyncSettingsScreen(
                 TextButton(
                     enabled = !backupBusy,
                     onClick = { resetRestoreState() }
+                ) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+
+    if (showAutoPassDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!backupBusy) showAutoPassDialog = false },
+            title = { Text("设置自动备份口令") },
+            text = {
+                Column {
+                    Text(
+                        text = "自动备份会用该口令在本机完成 AES-256-GCM 加密，口令本身经 Android Keystore 加密保存在本机。换机恢复时必须手动输入同一口令，请自行妥善记住，忘记后无法解密自动备份。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = autoPassInput,
+                        onValueChange = {
+                            autoPassInput = it
+                            autoPassError = null
+                        },
+                        label = { Text("备份口令（至少 6 位）") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !backupBusy,
+                        isError = autoPassError != null
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = autoPassConfirmInput,
+                        onValueChange = {
+                            autoPassConfirmInput = it
+                            autoPassError = null
+                        },
+                        label = { Text("再次输入口令") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !backupBusy,
+                        isError = autoPassError != null
+                    )
+                    autoPassError?.let { error ->
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !backupBusy,
+                    onClick = {
+                        viewModel.saveAutoBackupPassword(autoPassInput, autoPassConfirmInput) { error ->
+                            if (error == null) {
+                                hasAutoBackupPassword = true
+                                showAutoPassDialog = false
+                                autoPassInput = ""
+                                autoPassConfirmInput = ""
+                                autoPassError = null
+                                toastMsg = "已保存自动备份口令"
+                            } else {
+                                autoPassError = error
+                            }
+                        }
+                    }
+                ) {
+                    Text("保存")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !backupBusy,
+                    onClick = {
+                        showAutoPassDialog = false
+                        autoPassInput = ""
+                        autoPassConfirmInput = ""
+                        autoPassError = null
+                    }
                 ) {
                     Text("取消")
                 }
@@ -1135,6 +1370,7 @@ private fun CloudActionRow(
     subtitle: String,
     enabled: Boolean,
     busy: Boolean,
+    disabledHint: String = "请先开启云同步并完成 WebDAV 配置",
     onClick: () -> Unit
 ) {
     Row(
@@ -1153,7 +1389,7 @@ private fun CloudActionRow(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = if (enabled) subtitle else "请先开启云同步并完成 WebDAV 配置",
+                text = if (enabled) subtitle else disabledHint,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
