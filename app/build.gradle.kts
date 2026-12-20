@@ -31,8 +31,8 @@ android {
         applicationId = "com.recallingmemories"
         minSdk = 26
         targetSdk = 35
-        versionCode = 63
-        versionName = "0.1.62"
+        versionCode = 64
+        versionName = "0.1.63"
 
         manifestPlaceholders["AMAP_API_KEY"] = amapApiKey
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

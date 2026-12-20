@@ -197,9 +197,18 @@ fun ExportScreen(
                         )
                     }
                 )
+                ContentOptionChip(
+                    label = "仅收藏",
+                    checked = contentOptions.favoritesOnly,
+                    onToggle = {
+                        viewModel.setContentOptions(
+                            contentOptions.copy(favoritesOnly = !contentOptions.favoritesOnly)
+                        )
+                    }
+                )
             }
             Text(
-                text = "当前包含：${contentOptions.enabledSummary}（未勾选的内容不会出现在任何导出格式中）",
+                text = "当前${if (contentOptions.favoritesOnly) "仅导出收藏记忆" else "导出全部记忆"}，包含：${contentOptions.enabledSummary}（未勾选的内容不会出现在任何导出格式中）",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp)

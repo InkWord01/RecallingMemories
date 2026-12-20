@@ -54,7 +54,8 @@ class JsonExporter @Inject constructor() {
             appendLine("    \"includePhotos\": ${options.includePhotos},")
             appendLine("    \"includeAudio\": ${options.includeAudio},")
             appendLine("    \"includeLocation\": ${options.includeLocation},")
-            appendLine("    \"includePeople\": ${options.includePeople}")
+            appendLine("    \"includePeople\": ${options.includePeople},")
+            appendLine("    \"favoritesOnly\": ${options.favoritesOnly}")
             appendLine("  },")
             appendLine("  \"stats\": {")
             appendLine("    \"memoryCount\": ${prepared.size},")
@@ -115,6 +116,7 @@ class JsonExporter @Inject constructor() {
         appendLine("$indent  \"createdAtMillis\": ${memory.createdAt.time},")
         appendLine("$indent  \"moodTag\": ${nullableJsonString(memory.moodTag)},")
         appendLine("$indent  \"tags\": [${memory.tags.joinToString(", ") { jsonString(it) }}],")
+        appendLine("$indent  \"isFavorite\": ${memory.isFavorite},")
 
         val location = memory.locationName?.let { name ->
             buildString {

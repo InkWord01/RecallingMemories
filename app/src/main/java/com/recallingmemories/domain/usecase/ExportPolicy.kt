@@ -12,7 +12,10 @@ object ExportPolicy {
     const val FORMAT_VERSION = 1
 
     fun applyOptions(memories: List<Memory>, options: ExportContentOptions): List<Memory> =
-        memories.sortedBy { it.createdAt.time }.map { memory ->
+        memories
+            .let { list -> if (options.favoritesOnly) list.filter { it.isFavorite } else list }
+            .sortedBy { it.createdAt.time }
+            .map { memory ->
             val filteredAttachments = memory.attachments.filter { attachment ->
                 when (attachment.kind) {
                     Attachment.Kind.PHOTO,

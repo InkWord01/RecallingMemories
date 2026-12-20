@@ -52,6 +52,25 @@ class ExportPolicyTest {
     }
 
     @Test
+    fun applyOptions_favoritesOnlyKeepsFavoritesAndChronologicalOrder() {
+        val favoriteNewer = Memory(text = "收藏较新", createdAt = Date(3_000L), isFavorite = true)
+        val normal = Memory(text = "普通", createdAt = Date(2_000L), isFavorite = false)
+        val favoriteOlder = Memory(text = "收藏较早", createdAt = Date(1_000L), isFavorite = true)
+
+        val filtered = ExportPolicy.applyOptions(
+            memories = listOf(favoriteNewer, normal, favoriteOlder),
+            options = ExportContentOptions(favoritesOnly = true)
+        )
+        assertEquals(listOf("收藏较早", "收藏较新"), filtered.map { it.text })
+
+        val all = ExportPolicy.applyOptions(
+            memories = listOf(favoriteNewer, normal, favoriteOlder),
+            options = ExportContentOptions(favoritesOnly = false)
+        )
+        assertEquals(3, all.size)
+    }
+
+    @Test
     fun relativeAttachmentPathNormalizesAllSupportedForms() {
         val filesDir = "/data/user/0/com.recallingmemories/files"
         assertEquals(

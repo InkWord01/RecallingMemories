@@ -1,8 +1,11 @@
 # 拾忆 (RecallingMemories) - 版本规划与优化文档
 
-## 当前版本：v0.1.62 (Build 63)
+## 当前版本：v0.1.63 (Build 64)
 
 ### 近期更新
+- [x] 导出支持「仅收藏」范围：导出页「导出内容」新增「仅收藏」选项，PDF / Markdown / JSON 统一通过 `ExportPolicy.applyOptions` 只导出已收藏记忆，并按时间排序
+- [x] JSON 导出 `options` 写入 `favoritesOnly`，每条记忆新增 `isFavorite` 字段，便于二次处理识别收藏；导出页摘要同步提示当前导出范围
+- [x] 新增导出收藏筛选测试（`ExportPolicyTest` 与 `JsonExporterTest` 各 1 项），总单元测试数提升至 168 项
 - [x] 记忆新增「收藏」：详情页顶栏星标按钮一键收藏/取消，收藏状态持久化到数据库；时光卡片与搜索结果中已收藏记忆显示金色星标
 - [x] 搜索页新增「仅收藏」筛选芯片，可与关键词、标签、心情、人物、含照片、有地点、时间范围等条件组合，并随「我的搜索」保存/恢复与摘要展示
 - [x] 数据库升级至 v4：新增 `MIGRATION_3_4` 为 `memories` 表添加 `isFavorite` 列（默认 0），旧数据与历史备份恢复自动迁移；新增 `FavoriteFilterTest` 3 项测试，总单元测试数提升至 166 项

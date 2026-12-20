@@ -60,6 +60,22 @@ class JsonExporterTest {
     }
 
     @Test
+    fun favoritesOnlyExportsOnlyFavoritesAndWritesFlag() {
+        val favorite = Memory(text = "收藏的", isFavorite = true)
+        val normal = Memory(text = "普通的", isFavorite = false)
+        val json = exporter.export(
+            memories = listOf(favorite, normal),
+            options = ExportContentOptions(favoritesOnly = true)
+        )
+        val root = JsonParser.parseString(json).asJsonObject
+        assertTrue(root.get("options").asJsonObject.get("favoritesOnly").asBoolean)
+        assertEquals(1, root.getAsJsonArray("memories").size())
+        val item = root.getAsJsonArray("memories")[0].asJsonObject
+        assertEquals("收藏的", item.get("text").asString)
+        assertTrue(item.get("isFavorite").asBoolean)
+    }
+
+    @Test
     fun respectsExportContentOptionsAcrossAllFields() {
         val memory = Memory(
             text = "一条记忆",
