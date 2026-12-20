@@ -17,6 +17,7 @@ class SearchMemoriesUseCase @Inject constructor() {
         requireAttachments: Boolean = false,
         requireLocation: Boolean = false,
         favoritesOnly: Boolean = false,
+        weatherCodes: Set<String> = emptySet(),
         dateRange: ClosedRange<Long>? = null,
         sortOrder: SearchSortOrder = SearchSortOrder.RELEVANCE
     ): List<Memory> {
@@ -27,6 +28,7 @@ class SearchMemoriesUseCase @Inject constructor() {
         }
 
         val selectedTags = tags.filter { it.isNotBlank() }.toSet()
+        val selectedWeatherCodes = weatherCodes.mapNotNull { WeatherOptions.fromCode(it)?.code }.toSet()
 
         // 同维度内 OR（多个心情/多个人物/多个标签任一命中），不同维度之间 AND（逐项过滤）。
         val filtered = memories.filter { memory ->
@@ -54,6 +56,10 @@ class SearchMemoriesUseCase @Inject constructor() {
             if (requireAttachments && memory.attachments.isEmpty()) return@filter false
             if (requireLocation && memory.locationName.isNullOrBlank()) return@filter false
             if (favoritesOnly && !memory.isFavorite) return@filter false
+            if (selectedWeatherCodes.isNotEmpty()) {
+                val memoryWeatherCode = WeatherOptions.fromCode(memory.weatherIcon)?.code
+                if (memoryWeatherCode !in selectedWeatherCodes) return@filter false
+            }
 
             dateRange?.let { range ->
                 val time = memory.createdAt.time

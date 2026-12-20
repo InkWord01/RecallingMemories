@@ -91,6 +91,7 @@ import com.recallingmemories.domain.model.SavedSearch
 import com.recallingmemories.domain.model.SearchDatePreset
 import com.recallingmemories.domain.model.SearchFilters
 import com.recallingmemories.domain.model.SearchSortOrder
+import com.recallingmemories.domain.model.WeatherOption
 import com.recallingmemories.domain.model.WeatherOptions
 import com.recallingmemories.domain.usecase.SearchHighlightPolicy
 import com.recallingmemories.domain.usecase.SearchSelectionPolicy
@@ -119,6 +120,7 @@ fun SearchScreen(
     val filters by viewModel.filters.collectAsState()
     val sortOrder by viewModel.sortOrder.collectAsState()
     val moodOptions by viewModel.moodOptions.collectAsState()
+    val weatherOptions by viewModel.weatherOptions.collectAsState()
     val peopleOptions by viewModel.peopleOptions.collectAsState()
     val tagOptions by viewModel.tagOptions.collectAsState()
     val history by viewModel.history.collectAsState()
@@ -148,6 +150,10 @@ fun SearchScreen(
         when {
             keyword.isNotEmpty() -> keyword.take(20)
             filters.moodTags.isNotEmpty() -> filters.moodTags.joinToString("、").take(20)
+            filters.weatherCodes.isNotEmpty() -> {
+                val labels = filters.weatherCodes.mapNotNull { WeatherOptions.fromCode(it)?.label }
+                "天气 · ${labels.joinToString("、")}".take(20)
+            }
             filters.tags.isNotEmpty() -> "标签 · ${filters.tags.joinToString("、")}".take(20)
             filters.requireAttachments -> "含照片的搜索"
             filters.requireLocation -> "有地点的搜索"
@@ -265,6 +271,7 @@ fun SearchScreen(
             SearchFilterBar(
                 filters = filters,
                 moodOptions = moodOptions,
+                weatherOptions = weatherOptions,
                 peopleOptions = peopleOptions,
                 tagOptions = tagOptions,
                 onToggleAttachments = viewModel::toggleAttachments,
@@ -272,6 +279,7 @@ fun SearchScreen(
                 onToggleFavorites = viewModel::toggleFavoritesOnly,
                 onToggleDatePreset = viewModel::toggleDatePreset,
                 onToggleMood = viewModel::toggleMood,
+                onToggleWeather = viewModel::toggleWeather,
                 onTogglePerson = viewModel::togglePerson,
                 onToggleTag = viewModel::toggleTag,
                 onClearFilters = viewModel::clearFilters
@@ -516,6 +524,7 @@ fun SearchScreen(
 private fun SearchFilterBar(
     filters: SearchFilters,
     moodOptions: List<String>,
+    weatherOptions: List<WeatherOption>,
     peopleOptions: List<Person>,
     tagOptions: List<String>,
     onToggleAttachments: () -> Unit,
@@ -523,6 +532,7 @@ private fun SearchFilterBar(
     onToggleFavorites: () -> Unit,
     onToggleDatePreset: (SearchDatePreset) -> Unit,
     onToggleMood: (String) -> Unit,
+    onToggleWeather: (String) -> Unit,
     onTogglePerson: (String) -> Unit,
     onToggleTag: (String) -> Unit,
     onClearFilters: () -> Unit
@@ -579,7 +589,7 @@ private fun SearchFilterBar(
             }
         }
 
-        if (moodOptions.isNotEmpty() || peopleOptions.isNotEmpty() || tagOptions.isNotEmpty()) {
+        if (moodOptions.isNotEmpty() || weatherOptions.isNotEmpty() || peopleOptions.isNotEmpty() || tagOptions.isNotEmpty()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -588,6 +598,13 @@ private fun SearchFilterBar(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                weatherOptions.forEach { weather ->
+                    SearchFilterChip(
+                        selected = filters.weatherCodes.contains(weather.code),
+                        label = "${weather.emoji} ${weather.label}",
+                        onClick = { onToggleWeather(weather.code) }
+                    )
+                }
                 tagOptions.forEach { tag ->
                     SearchFilterChip(
                         selected = filters.tags.contains(tag),
@@ -1176,6 +1193,10 @@ private fun savedSearchSummary(saved: SavedSearch, people: List<Person>): String
         }
         if (saved.filters.tags.isNotEmpty()) {
             add("标签 ${saved.filters.tags.joinToString("、")}")
+        }
+        if (saved.filters.weatherCodes.isNotEmpty()) {
+            val labels = saved.filters.weatherCodes.mapNotNull { WeatherOptions.fromCode(it)?.label }
+            if (labels.isNotEmpty()) add("天气 ${labels.joinToString("、")}")
         }
         if (saved.filters.requireAttachments) add("含照片")
         if (saved.filters.requireLocation) add("有地点")

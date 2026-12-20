@@ -26,11 +26,13 @@ data class SearchFilters(
     val requireAttachments: Boolean = false,
     val requireLocation: Boolean = false,
     val favoritesOnly: Boolean = false,
+    /** 天气 code 多选筛选（WeatherOptions.code），同维度内 OR，与其他维度 AND。 */
+    val weatherCodes: Set<String> = emptySet(),
     val datePreset: SearchDatePreset = SearchDatePreset.ALL
 ) {
-    /** 已选筛选数量：每个已选心情/人物/标签各计 1 项，其余开关与时间范围各计 1 项。 */
+    /** 已选筛选数量：每个已选心情/人物/标签/天气各计 1 项，其余开关与时间范围各计 1 项。 */
     val activeCount: Int
-        get() = moodTags.size + personIds.size + tags.size + listOf(
+        get() = moodTags.size + personIds.size + tags.size + weatherCodes.size + listOf(
             requireAttachments,
             requireLocation,
             favoritesOnly,

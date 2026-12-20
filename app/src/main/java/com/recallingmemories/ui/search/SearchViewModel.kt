@@ -10,6 +10,8 @@ import com.recallingmemories.domain.model.SavedSearch
 import com.recallingmemories.domain.model.SearchDatePreset
 import com.recallingmemories.domain.model.SearchFilters
 import com.recallingmemories.domain.model.SearchSortOrder
+import com.recallingmemories.domain.model.WeatherOption
+import com.recallingmemories.domain.model.WeatherOptions
 import com.recallingmemories.domain.usecase.SearchDateRangePolicy
 import com.recallingmemories.domain.usecase.SearchHistoryPolicy
 import com.recallingmemories.domain.usecase.SearchMemoriesUseCase
@@ -66,6 +68,10 @@ class SearchViewModel @Inject constructor(
     private val _tagOptions = MutableStateFlow<List<String>>(emptyList())
     val tagOptions: StateFlow<List<String>> = _tagOptions.asStateFlow()
 
+    /** 可筛选的天气类型（仅展示全部记忆中出现过的有效天气，按固定顺序）。 */
+    private val _weatherOptions = MutableStateFlow<List<WeatherOption>>(emptyList())
+    val weatherOptions: StateFlow<List<WeatherOption>> = _weatherOptions.asStateFlow()
+
     /** 搜索结果多选批量操作状态。 */
     private val _selectionMode = MutableStateFlow(false)
     val selectionMode: StateFlow<Boolean> = _selectionMode.asStateFlow()
@@ -93,6 +99,8 @@ class SearchViewModel @Inject constructor(
                     .filter { it.isNotBlank() }
                     .distinct()
                     .sorted()
+                val presentWeather = mapped.mapNotNull { WeatherOptions.fromCode(it.weatherIcon) }.toSet()
+                _weatherOptions.value = WeatherOption.entries.filter { it in presentWeather }
                 // 数据变化时刷新当前条件的结果，避免新增/删除记忆后搜索列表过期。
                 if (hasActiveQuery()) scheduleSearch(debounceMs = 0)
             }
@@ -167,6 +175,13 @@ class SearchViewModel @Inject constructor(
     fun setFavoritesOnly(enabled: Boolean) {
         if (_filters.value.favoritesOnly == enabled) return
         updateFilters(_filters.value.copy(favoritesOnly = enabled))
+    }
+
+    fun toggleWeather(rawCode: String) {
+        val code = WeatherOptions.fromCode(rawCode)?.code ?: return
+        val current = _filters.value.weatherCodes
+        val next = if (code in current) current - code else current + code
+        updateFilters(_filters.value.copy(weatherCodes = next))
     }
 
     fun clearFilters() {
@@ -351,6 +366,7 @@ class SearchViewModel @Inject constructor(
                     requireAttachments = filtersSnapshot.requireAttachments,
                     requireLocation = filtersSnapshot.requireLocation,
                     favoritesOnly = filtersSnapshot.favoritesOnly,
+                    weatherCodes = filtersSnapshot.weatherCodes,
                     dateRange = SearchDateRangePolicy.rangeFor(filtersSnapshot.datePreset),
                     sortOrder = sortSnapshot
                 )
