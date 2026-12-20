@@ -16,5 +16,7 @@ data class MemoryEntity(
     val longitude: Double? = null,
     val weatherIcon: String? = null,
     val moodTag: String? = null,
-    val tags: String = ""
+    val tags: String = "",
+    /** 是否收藏（置顶展示在时光卡片的星标，并可在搜索中筛选）。 */
+    val isFavorite: Boolean = false
 )

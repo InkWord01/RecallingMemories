@@ -41,6 +41,7 @@ object MemoryMapper {
             weatherIcon = entity.memory.weatherIcon,
             moodTag = entity.memory.moodTag,
             tags = decodeTags(entity.memory.tags),
+            isFavorite = entity.memory.isFavorite,
             people = entity.people.map { toDomain(it) },
             attachments = entity.attachments.map { toDomain(it) }
         )
@@ -56,7 +57,8 @@ object MemoryMapper {
             longitude = entity.longitude,
             weatherIcon = entity.weatherIcon,
             moodTag = entity.moodTag,
-            tags = decodeTags(entity.tags)
+            tags = decodeTags(entity.tags),
+            isFavorite = entity.isFavorite
         )
     }
 
@@ -93,7 +95,8 @@ object MemoryMapper {
             longitude = domain.longitude,
             weatherIcon = domain.weatherIcon,
             moodTag = domain.moodTag,
-            tags = encodeTags(domain.tags)
+            tags = encodeTags(domain.tags),
+            isFavorite = domain.isFavorite
         )
     }
 

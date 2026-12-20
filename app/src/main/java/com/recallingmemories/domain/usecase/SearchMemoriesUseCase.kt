@@ -15,6 +15,7 @@ class SearchMemoriesUseCase @Inject constructor() {
         locationName: String? = null,
         requireAttachments: Boolean = false,
         requireLocation: Boolean = false,
+        favoritesOnly: Boolean = false,
         dateRange: ClosedRange<Long>? = null,
         sortOrder: SearchSortOrder = SearchSortOrder.RELEVANCE
     ): List<Memory> {
@@ -50,6 +51,7 @@ class SearchMemoriesUseCase @Inject constructor() {
 
             if (requireAttachments && memory.attachments.isEmpty()) return@filter false
             if (requireLocation && memory.locationName.isNullOrBlank()) return@filter false
+            if (favoritesOnly && !memory.isFavorite) return@filter false
 
             dateRange?.let { range ->
                 val time = memory.createdAt.time

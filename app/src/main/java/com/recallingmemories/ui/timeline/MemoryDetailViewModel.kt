@@ -90,6 +90,22 @@ class MemoryDetailViewModel @Inject constructor(
         }
     }
 
+    /** 切换收藏：只更新 isFavorite 并刷新内存中的详情状态，失败时保持原值。 */
+    fun toggleFavorite() {
+        val current = _memory.value ?: return
+        val target = !current.isFavorite
+        viewModelScope.launch {
+            val ok = runCatching {
+                withContext(Dispatchers.IO) {
+                    memoryRepository.setFavorite(current.id.toString(), target)
+                }
+            }.isSuccess
+            if (ok) {
+                _memory.value = _memory.value?.takeIf { it.id == current.id }?.copy(isFavorite = target)
+            }
+        }
+    }
+
     /** 选择新照片/视频：IO 线程复制落盘并校验视频 60 秒/100MB 限制，完成后统一刷新。 */
     fun addPendingAttachments(
         uris: List<Uri>,

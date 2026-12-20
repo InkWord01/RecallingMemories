@@ -159,6 +159,10 @@ class SearchViewModel @Inject constructor(
         updateFilters(_filters.value.copy(requireLocation = !_filters.value.requireLocation))
     }
 
+    fun toggleFavoritesOnly() {
+        updateFilters(_filters.value.copy(favoritesOnly = !_filters.value.favoritesOnly))
+    }
+
     fun clearFilters() {
         updateFilters(SearchFilters())
     }
@@ -320,6 +324,7 @@ class SearchViewModel @Inject constructor(
                     tags = filtersSnapshot.tags,
                     requireAttachments = filtersSnapshot.requireAttachments,
                     requireLocation = filtersSnapshot.requireLocation,
+                    favoritesOnly = filtersSnapshot.favoritesOnly,
                     dateRange = SearchDateRangePolicy.rangeFor(filtersSnapshot.datePreset),
                     sortOrder = sortSnapshot
                 )

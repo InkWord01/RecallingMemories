@@ -13,6 +13,7 @@ data class Memory(
     val weatherIcon: String? = null,
     val moodTag: String? = null,
     val tags: List<String> = emptyList(),
+    val isFavorite: Boolean = false,
     val people: List<Person> = emptyList(),
     val attachments: List<Attachment> = emptyList()
 ) {

@@ -24,6 +24,7 @@ data class SearchFilters(
     val tags: Set<String> = emptySet(),
     val requireAttachments: Boolean = false,
     val requireLocation: Boolean = false,
+    val favoritesOnly: Boolean = false,
     val datePreset: SearchDatePreset = SearchDatePreset.ALL
 ) {
     /** 已选筛选数量：每个已选心情/人物/标签各计 1 项，其余开关与时间范围各计 1 项。 */
@@ -31,6 +32,7 @@ data class SearchFilters(
         get() = moodTags.size + personIds.size + tags.size + listOf(
             requireAttachments,
             requireLocation,
+            favoritesOnly,
             datePreset != SearchDatePreset.ALL
         ).count { it }
 

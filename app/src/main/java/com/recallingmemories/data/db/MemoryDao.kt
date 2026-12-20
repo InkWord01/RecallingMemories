@@ -51,6 +51,9 @@ interface MemoryDao {
     @Query("UPDATE memories SET tags = :tags WHERE id = :id")
     suspend fun updateTags(id: String, tags: String)
 
+    @Query("UPDATE memories SET isFavorite = :isFavorite WHERE id = :id")
+    suspend fun updateFavorite(id: String, isFavorite: Boolean)
+
     @Delete
     suspend fun delete(memory: MemoryEntity)
 

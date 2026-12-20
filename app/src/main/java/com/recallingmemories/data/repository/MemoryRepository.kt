@@ -47,6 +47,12 @@ class MemoryRepository @Inject constructor(
     suspend fun update(memory: MemoryEntity) =
         memoryDao.update(memory)
 
+    /** 切换收藏标记：只更新 isFavorite 字段，不覆盖正文、地点等其他编辑内容。 */
+    suspend fun setFavorite(id: String, isFavorite: Boolean) {
+        memoryDao.updateFavorite(id, isFavorite)
+        refreshWidgetSafely()
+    }
+
     /** 仅更新一条记忆的地点字段，保留人物/附件等既有关系不变。 */
     suspend fun updateLocation(
         id: String,

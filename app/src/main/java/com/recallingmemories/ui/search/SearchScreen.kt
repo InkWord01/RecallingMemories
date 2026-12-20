@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -138,6 +139,7 @@ fun SearchScreen(
             filters.tags.isNotEmpty() -> "标签 · ${filters.tags.joinToString("、")}".take(20)
             filters.requireAttachments -> "含照片的搜索"
             filters.requireLocation -> "有地点的搜索"
+            filters.favoritesOnly -> "我的收藏"
             filters.datePreset != SearchDatePreset.ALL -> filters.datePreset.label
             else -> "我的搜索"
         }
@@ -235,6 +237,7 @@ fun SearchScreen(
                 tagOptions = tagOptions,
                 onToggleAttachments = viewModel::toggleAttachments,
                 onToggleLocation = viewModel::toggleLocation,
+                onToggleFavorites = viewModel::toggleFavoritesOnly,
                 onToggleDatePreset = viewModel::toggleDatePreset,
                 onToggleMood = viewModel::toggleMood,
                 onTogglePerson = viewModel::togglePerson,
@@ -483,6 +486,7 @@ private fun SearchFilterBar(
     tagOptions: List<String>,
     onToggleAttachments: () -> Unit,
     onToggleLocation: () -> Unit,
+    onToggleFavorites: () -> Unit,
     onToggleDatePreset: (SearchDatePreset) -> Unit,
     onToggleMood: (String) -> Unit,
     onTogglePerson: (String) -> Unit,
@@ -512,6 +516,11 @@ private fun SearchFilterBar(
                 selected = filters.requireLocation,
                 label = "有地点",
                 onClick = onToggleLocation
+            )
+            SearchFilterChip(
+                selected = filters.favoritesOnly,
+                label = "仅收藏",
+                onClick = onToggleFavorites
             )
             listOf(
                 SearchDatePreset.LAST_7_DAYS,
@@ -930,6 +939,15 @@ private fun SearchResultRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
+                if (memory.isFavorite) {
+                    Icon(
+                        imageVector = Icons.Default.Star,
+                        contentDescription = "已收藏",
+                        modifier = Modifier.size(12.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+
                 memory.locationName?.let { location ->
                     Text(
                         text = "·",
@@ -1112,6 +1130,7 @@ private fun savedSearchSummary(saved: SavedSearch, people: List<Person>): String
         }
         if (saved.filters.requireAttachments) add("含照片")
         if (saved.filters.requireLocation) add("有地点")
+        if (saved.filters.favoritesOnly) add("仅收藏")
         if (saved.filters.datePreset != SearchDatePreset.ALL) add(saved.filters.datePreset.label)
         add(saved.sortOrder.label)
     }
