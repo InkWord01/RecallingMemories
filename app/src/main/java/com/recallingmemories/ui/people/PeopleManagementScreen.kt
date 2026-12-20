@@ -45,7 +45,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.recallingmemories.data.db.PersonWithMemoryCount
+import com.recallingmemories.domain.usecase.BirthdayPolicy
 import com.recallingmemories.ui.component.AvatarView
+import java.time.LocalDate
 
 private enum class PersonSortOption(val label: String) {
     RECENT("最近同行"),
@@ -245,12 +247,20 @@ private fun PersonItem(
     onDelete: () -> Unit
 ) {
     val relationship = personWithCount.relationship?.takeIf { it.isNotBlank() }
+    val upcomingBirthday = remember(personWithCount.birthday) {
+        BirthdayPolicy.status(personWithCount.birthday, LocalDate.now())
+            ?.takeIf { it.daysUntil <= 30 }
+    }
     val subtitle = buildString {
         if (relationship != null) {
             append(relationship)
             append(" · ")
         }
         append("关联 ${personWithCount.memoryCount} 条记忆")
+        if (upcomingBirthday != null) {
+            append(" · ")
+            append(if (upcomingBirthday.daysUntil == 0) "今天生日" else "还有 ${upcomingBirthday.daysUntil} 天生日")
+        }
     }
     Row(
         modifier = Modifier

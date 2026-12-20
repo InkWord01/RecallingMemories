@@ -297,6 +297,9 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
                     onAboutClick = { navController.navigate(Screen.About.route) },
                     onNotificationSettingsClick = { navController.navigate(Screen.NotificationSettings.route) },
                     onPeopleManagementClick = { navController.navigate(Screen.PeopleManagement.route) },
+                    onUpcomingBirthdayClick = { personId ->
+                        navController.navigate(Screen.PersonDetail.createRoute(personId))
+                    },
                     onTagManagementClick = { navController.navigate(Screen.TagManagement.route) },
                     onCloudSyncClick = { navController.navigate(Screen.CloudSyncSettings.route) },
                     onExportClick = { navController.navigate(Screen.Export.route) },

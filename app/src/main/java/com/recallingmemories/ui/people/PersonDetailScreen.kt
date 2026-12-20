@@ -55,9 +55,11 @@ import coil.compose.AsyncImage
 import com.recallingmemories.data.model.PersonEntity
 import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.Memory
+import com.recallingmemories.domain.usecase.BirthdayPolicy
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.ui.component.AvatarView
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -240,6 +242,9 @@ private fun PersonHeaderCard(
     val relationship = person.relationship?.takeIf { it.isNotBlank() }
     val note = person.note?.takeIf { it.isNotBlank() }
     val birthdayText = formatBirthdayDisplay(person.birthday)
+    val birthdayStatus = remember(person.birthday) {
+        BirthdayPolicy.status(person.birthday, LocalDate.now())
+    }
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -287,10 +292,19 @@ private fun PersonHeaderCard(
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "生日 $birthdayText",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
+                    Column {
+                        Text(
+                            text = "生日 $birthdayText",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        if (birthdayStatus != null) {
+                            Text(
+                                text = birthdayStatus.descriptionWithAge,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                 }
             }
 

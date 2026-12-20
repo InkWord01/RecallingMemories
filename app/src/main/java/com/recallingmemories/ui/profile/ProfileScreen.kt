@@ -49,6 +49,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.recallingmemories.BuildConfig
+import com.recallingmemories.domain.usecase.BirthdayPerson
+import com.recallingmemories.domain.usecase.BirthdayPolicy
 import com.recallingmemories.ui.component.RecordHeader
 import com.recallingmemories.ui.component.SettingsDivider
 import com.recallingmemories.ui.component.SettingsGroupCard
@@ -60,6 +62,7 @@ import com.recallingmemories.ui.people.PeopleManagementViewModel
 import com.recallingmemories.ui.settings.AppLockSettingsViewModel
 import com.recallingmemories.ui.theme.AppSpacing
 import com.recallingmemories.ui.theme.ThemeManager
+import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,6 +81,7 @@ fun ProfileScreen(
     onThemeSettingsClick: () -> Unit = {},
     onAppLockClick: () -> Unit = {},
     onSearchClick: (() -> Unit)? = null,
+    onUpcomingBirthdayClick: (String) -> Unit = { onPeopleManagementClick() },
     onThisDayViewModel: OnThisDayViewModel = hiltViewModel(),
     peopleViewModel: PeopleManagementViewModel = hiltViewModel(),
     appLockViewModel: AppLockSettingsViewModel = hiltViewModel()
@@ -86,6 +90,12 @@ fun ProfileScreen(
     val onThisDayCount by onThisDayViewModel.todayMatchCount.collectAsState()
     val peopleCount by peopleViewModel.people.collectAsState()
     val appLockConfig by appLockViewModel.config.collectAsState()
+    val nextBirthday = remember(peopleCount) {
+        BirthdayPolicy.nextReminder(
+            peopleCount.map { BirthdayPerson(it.id, it.name, it.birthday) },
+            LocalDate.now()
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -117,6 +127,22 @@ fun ProfileScreen(
                     status = if (onThisDayCount > 0) "${onThisDayCount}条" else null,
                     onClick = onOnThisDayClick
                 )
+
+                if (nextBirthday != null) {
+                    SettingsDivider()
+                    val days = nextBirthday.status.daysUntil
+                    SettingsRow(
+                        icon = Icons.Default.People,
+                        title = if (days <= 30) "近期生日" else "最近生日",
+                        subtitle = "${nextBirthday.name} ${nextBirthday.status.descriptionWithAge}",
+                        status = when (days) {
+                            0 -> "今天"
+                            1 -> "明天"
+                            else -> "${days}天后"
+                        },
+                        onClick = { onUpcomingBirthdayClick(nextBirthday.personId) }
+                    )
+                }
             }
 
             // 偏好
