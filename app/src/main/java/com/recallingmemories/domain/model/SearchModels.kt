@@ -6,6 +6,7 @@ enum class SearchDatePreset(val label: String) {
     ALL("全部时间"),
     LAST_7_DAYS("近 7 天"),
     LAST_30_DAYS("近 30 天"),
+    THIS_MONTH("本月"),
     THIS_YEAR("今年")
 }
 

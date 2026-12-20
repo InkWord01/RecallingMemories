@@ -569,6 +569,7 @@ private fun SearchFilterBar(
             listOf(
                 SearchDatePreset.LAST_7_DAYS,
                 SearchDatePreset.LAST_30_DAYS,
+                SearchDatePreset.THIS_MONTH,
                 SearchDatePreset.THIS_YEAR
             ).forEach { preset ->
                 SearchFilterChip(

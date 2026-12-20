@@ -17,6 +17,7 @@ object SearchDateRangePolicy {
         val startDate = when (preset) {
             SearchDatePreset.LAST_7_DAYS -> today.minusDays(6)
             SearchDatePreset.LAST_30_DAYS -> today.minusDays(29)
+            SearchDatePreset.THIS_MONTH -> today.withDayOfMonth(1)
             SearchDatePreset.THIS_YEAR -> LocalDate.of(today.year, 1, 1)
             SearchDatePreset.ALL -> today
         }

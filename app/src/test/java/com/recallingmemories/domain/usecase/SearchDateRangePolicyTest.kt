@@ -37,6 +37,19 @@ class SearchDateRangePolicyTest {
     }
 
     @Test
+    fun thisMonthStartsFirstDayAndEndsToday() {
+        val now = millisOf(2026, 12, 20, 8, 15)
+        val range = SearchDateRangePolicy.rangeFor(SearchDatePreset.THIS_MONTH, now, zone)!!
+        assertEquals(millisOf(2026, 12, 1, 0, 0), range.start)
+        assertEquals(millisOf(2026, 12, 20, 23, 59) + 59_999L, range.endInclusive)
+        assertTrue(!range.contains(millisOf(2026, 11, 30, 23, 59)))
+
+        val newYear = millisOf(2026, 1, 1, 0, 0)
+        val newYearRange = SearchDateRangePolicy.rangeFor(SearchDatePreset.THIS_MONTH, newYear, zone)!!
+        assertEquals(millisOf(2026, 1, 1, 0, 0), newYearRange.start)
+    }
+
+    @Test
     fun thisYearStartsJanuaryFirstAndEndsToday() {
         val now = millisOf(2026, 12, 20, 8, 15)
         val range = SearchDateRangePolicy.rangeFor(SearchDatePreset.THIS_YEAR, now, zone)!!
