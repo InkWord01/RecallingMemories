@@ -15,6 +15,7 @@ import com.recallingmemories.data.repository.PersonRepository
 import com.recallingmemories.domain.mapper.MemoryMapper
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.model.SpacetimeAnchor
+import com.recallingmemories.domain.model.WeatherOptions
 import com.recallingmemories.domain.usecase.RecordSavePolicy
 import com.recallingmemories.domain.usecase.SaveMemoryUseCase
 import com.recallingmemories.domain.usecase.VideoAttachmentPolicy
@@ -222,8 +223,11 @@ class RecordViewModel @Inject constructor(
             SpacetimeAnchor(
                 timestamp = Date(ts),
                 locationName = state.anchorLocationName,
-                coordinate = state.anchorLatitude?.let { lat -> state.anchorLongitude?.let { lng -> Pair(lat, lng) } }
+                coordinate = state.anchorLatitude?.let { lat -> state.anchorLongitude?.let { lng -> Pair(lat, lng) } },
+                weatherIcon = state.anchorWeather
             )
+        } ?: state.anchorWeather?.let { weather ->
+            SpacetimeAnchor(timestamp = Date(), weatherIcon = weather)
         }
 
         // 人物需要按 id 从仓库查回完整实体，延迟到人员列表加载完成后解析。
@@ -845,12 +849,13 @@ class RecordViewModel @Inject constructor(
                     currentDraftId.value == requestDraftId
 
             val existingAnchor = spacetimeAnchor.value
-            // 用户手动改过时间时，重新定位只更新地点，不覆盖用户选好的时间。
+            // 用户手动改过时间时，重新定位只更新地点，不覆盖用户选好的时间；天气选择同样保留。
             val keepEditedTime = anchorEdited && existingAnchor != null
+            val existingWeather = existingAnchor?.weatherIcon
             val anchor = if (keepEditedTime) {
                 existingAnchor!!
             } else {
-                SpacetimeAnchor(timestamp = Date()).also {
+                SpacetimeAnchor(timestamp = Date(), weatherIcon = existingWeather).also {
                     anchorEdited = false
                     spacetimeAnchor.value = it
                 }
@@ -862,7 +867,10 @@ class RecordViewModel @Inject constructor(
                 if (location != null && isSameContext()) {
                     resolvedName = location.name?.takeIf { name -> name.isNotBlank() }
                         ?: String.format(Locale.CHINA, "%.5f, %.5f", location.latitude, location.longitude)
-                    spacetimeAnchor.value = anchor.copy(
+                    spacetimeAnchor.value = spacetimeAnchor.value?.copy(
+                        coordinate = Pair(location.latitude, location.longitude),
+                        locationName = location.name?.takeIf { name -> name.isNotBlank() }
+                    ) ?: anchor.copy(
                         coordinate = Pair(location.latitude, location.longitude),
                         locationName = location.name?.takeIf { name -> name.isNotBlank() }
                     )
@@ -920,6 +928,16 @@ class RecordViewModel @Inject constructor(
         persistDraft()
     }
 
+    /** 选择或取消当前记录的天气；天气 code 随草稿保存并在保存记忆时写入 weatherIcon。 */
+    fun toggleWeather(code: String?) {
+        if (currentDraftId.value == null) return
+        val normalized = code?.let { WeatherOptions.fromCode(it)?.code }
+        val current = spacetimeAnchor.value ?: SpacetimeAnchor(timestamp = Date())
+        val next = if (normalized == current.weatherIcon) null else normalized
+        spacetimeAnchor.value = current.copy(weatherIcon = next)
+        persistDraft()
+    }
+
     fun toggleMood(mood: String) {
         if (selectedMood.value == mood) {
             // 再点一次取消预设，保留当前指数由滑杆继续细调。
@@ -960,6 +978,7 @@ class RecordViewModel @Inject constructor(
             anchorLocationName = anchor?.locationName,
             anchorLatitude = anchor?.coordinate?.first,
             anchorLongitude = anchor?.coordinate?.second,
+            anchorWeather = anchor?.weatherIcon,
             anchorEdited = anchorEdited
         )
     }

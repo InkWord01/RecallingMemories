@@ -79,6 +79,7 @@ import com.recallingmemories.domain.mapper.MemoryMapper
 import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.model.Person
+import com.recallingmemories.domain.model.WeatherOptions
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.service.VideoSupport
 import com.recallingmemories.ui.component.AudioAttachmentItem
@@ -89,6 +90,7 @@ import com.recallingmemories.ui.component.PermissionHandler
 import com.recallingmemories.ui.component.PermissionType
 import com.recallingmemories.ui.component.ThumbnailGrid
 import com.recallingmemories.ui.component.VideoThumbnail
+import com.recallingmemories.ui.component.WeatherSelector
 import com.recallingmemories.ui.location.MapPickerDialog
 import com.recallingmemories.ui.location.formatCoordinates
 import com.recallingmemories.ui.theme.AppRadius
@@ -145,6 +147,7 @@ fun MemoryDetailScreen(
     var editTags by remember { mutableStateOf(listOf<String>()) }
     var newTag by remember { mutableStateOf("") }
     var editMood by remember { mutableStateOf<String?>(null) }
+    var editWeather by remember { mutableStateOf<String?>(null) }
     var editTimestamp by remember { mutableLongStateOf(0L) }
     var editLocationName by remember { mutableStateOf("") }
     var editLatitude by remember { mutableStateOf<Double?>(null) }
@@ -189,6 +192,7 @@ fun MemoryDetailScreen(
         editText = mem.text
         editTags = mem.tags
         editMood = mem.moodTag
+        editWeather = WeatherOptions.fromCode(mem.weatherIcon)?.code
         newTag = ""
         editTimestamp = mem.createdAt.time
         editLocationName = mem.locationName.orEmpty()
@@ -271,6 +275,7 @@ fun MemoryDetailScreen(
                                         text = editText,
                                         tags = editTags,
                                         moodTag = editMood,
+                                        weatherIcon = editWeather,
                                         createdAt = Date(editTimestamp.takeIf { it > 0L } ?: mem.createdAt.time),
                                         locationName = trimmedLocation,
                                         latitude = finalLatitude,
@@ -352,7 +357,9 @@ fun MemoryDetailScreen(
                             }
                         },
                         mood = editMood,
-                        onMoodChange = { editMood = if (editMood == it) null else it }
+                        onMoodChange = { editMood = if (editMood == it) null else it },
+                        weather = editWeather,
+                        onWeatherChange = { editWeather = it }
                     )
 
                     Spacer(modifier = Modifier.height(20.dp))
@@ -528,7 +535,9 @@ private fun EditContent(
     onNewTagChange: (String) -> Unit,
     onAddTag: () -> Unit,
     mood: String?,
-    onMoodChange: (String) -> Unit
+    onMoodChange: (String) -> Unit,
+    weather: String?,
+    onWeatherChange: (String?) -> Unit
 ) {
     Text("记录内容", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(modifier = Modifier.height(8.dp))
@@ -610,6 +619,14 @@ private fun EditContent(
             }
         }
     }
+
+    Spacer(modifier = Modifier.height(20.dp))
+    Text("天气", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(modifier = Modifier.height(8.dp))
+    WeatherSelector(
+        selectedCode = weather,
+        onToggle = onWeatherChange
+    )
 }
 
 @Composable
@@ -834,6 +851,15 @@ private fun ReadContent(
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
+
+    WeatherOptions.displayText(mem.weatherIcon)?.let { weatherText ->
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "天气：$weatherText",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 
     mem.locationName?.let { location ->
         Spacer(modifier = Modifier.height(4.dp))

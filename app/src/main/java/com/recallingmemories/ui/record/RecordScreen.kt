@@ -101,6 +101,7 @@ import com.recallingmemories.ui.component.AvatarView
 import com.recallingmemories.ui.component.DateTimeCard
 import com.recallingmemories.ui.component.EmojiPickerBottomSheet
 import com.recallingmemories.ui.component.MoodSlider
+import com.recallingmemories.ui.component.WeatherSelector
 import com.recallingmemories.ui.component.PermissionHandler
 import com.recallingmemories.ui.component.PermissionType
 import com.recallingmemories.ui.component.recappBackground
@@ -802,6 +803,15 @@ fun RecordScreen(
                 onMoodChanged = { viewModel.updateMoodScore(it) }
             )
 
+            // 天气（可选，点选一次即可记录当时天气，再点取消）
+            Spacer(modifier = Modifier.height(22.dp))
+            SectionLabel(title = "天气")
+            Spacer(modifier = Modifier.height(8.dp))
+            WeatherSelector(
+                selectedCode = spacetimeAnchor?.weatherIcon,
+                onToggle = { viewModel.toggleWeather(it) }
+            )
+
             // 附件选项
             Spacer(modifier = Modifier.height(22.dp))
             SectionLabel(title = "附件")
@@ -1061,7 +1071,7 @@ fun RecordScreen(
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
             title = { Text("清空当前内容？") },
-            text = { Text("已输入的文本、标签、心情和未保存的附件都会被清除，且无法恢复。") },
+            text = { Text("已输入的文本、标签、心情、天气和未保存的附件都会被清除，且无法恢复。") },
             confirmButton = {
                 TextButton(
                     onClick = {

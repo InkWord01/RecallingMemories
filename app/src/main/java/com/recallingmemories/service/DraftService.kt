@@ -44,6 +44,8 @@ class DraftService @Inject constructor(
         val anchorLocationName: String? = null,
         val anchorLatitude: Double? = null,
         val anchorLongitude: Double? = null,
+        /** 用户选择的天气 code（保留在草稿里，避免切换草稿或重启后丢失）。 */
+        val anchorWeather: String? = null,
         /** 用户是否主动修改过时间（自动捕获的当前时间不算有效草稿内容）。 */
         val anchorEdited: Boolean = false
     ) {
@@ -53,7 +55,8 @@ class DraftService @Inject constructor(
          */
         val isEmpty: Boolean
             get() = text.isBlank() && attachments.isEmpty() && tags.isEmpty() &&
-                personIds.isEmpty() && mood == null && moodScore == 50f && !anchorEdited
+                personIds.isEmpty() && mood == null && moodScore == 50f &&
+                anchorWeather == null && !anchorEdited
     }
 
     /** 草稿箱中的一条草稿记录。 */
