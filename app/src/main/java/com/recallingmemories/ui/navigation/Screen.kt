@@ -9,6 +9,7 @@ sealed class Screen(val route: String) {
     data object Map : Screen("map")
     data object Profile : Screen("profile")
     data object Search : Screen("search")
+    data object Favorites : Screen("favorites")
     data object MemoryDetail : Screen("memory/{memoryId}") {
         fun createRoute(memoryId: String) = "memory/$memoryId"
     }

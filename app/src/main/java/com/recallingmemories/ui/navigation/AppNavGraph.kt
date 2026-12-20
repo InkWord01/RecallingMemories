@@ -313,6 +313,7 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
                     onTermsOfServiceClick = { navController.navigate(Screen.TermsOfService.route) },
                     onThemeSettingsClick = { navController.navigate(Screen.ThemeSettings.route) },
                     onAppLockClick = { navController.navigate(Screen.AppLockSettings.route) },
+                    onFavoritesClick = { navController.navigate(Screen.Favorites.route) },
                     onSearchClick = { navController.navigate(Screen.Search.route) }
                 )
             }
@@ -323,6 +324,16 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
                     onMemoryClick = { memoryId ->
                         navController.navigate(Screen.MemoryDetail.createRoute(memoryId))
                     }
+                )
+            }
+
+            composable(Screen.Favorites.route) {
+                SearchScreen(
+                    onBackClick = { navController.popBackStack() },
+                    onMemoryClick = { memoryId ->
+                        navController.navigate(Screen.MemoryDetail.createRoute(memoryId))
+                    },
+                    initialFavoritesOnly = true
                 )
             }
 

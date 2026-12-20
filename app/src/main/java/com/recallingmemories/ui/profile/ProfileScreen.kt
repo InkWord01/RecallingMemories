@@ -82,16 +82,19 @@ fun ProfileScreen(
     onTermsOfServiceClick: () -> Unit = {},
     onThemeSettingsClick: () -> Unit = {},
     onAppLockClick: () -> Unit = {},
+    onFavoritesClick: () -> Unit = {},
     onSearchClick: (() -> Unit)? = null,
     onUpcomingBirthdayClick: (String) -> Unit = { onPeopleManagementClick() },
     onThisDayViewModel: OnThisDayViewModel = hiltViewModel(),
     peopleViewModel: PeopleManagementViewModel = hiltViewModel(),
-    appLockViewModel: AppLockSettingsViewModel = hiltViewModel()
+    appLockViewModel: AppLockSettingsViewModel = hiltViewModel(),
+    profileViewModel: ProfileViewModel = hiltViewModel()
 ) {
     val currentTheme by ThemeManager.currentTheme.collectAsState()
     val onThisDayCount by onThisDayViewModel.todayMatchCount.collectAsState()
     val peopleCount by peopleViewModel.people.collectAsState()
     val appLockConfig by appLockViewModel.config.collectAsState()
+    val favoriteCount by profileViewModel.favoriteCount.collectAsState()
     val nextBirthday = remember(peopleCount) {
         BirthdayPolicy.nextReminder(
             peopleCount.map { BirthdayPerson(it.id, it.name, it.birthday) },
@@ -128,6 +131,16 @@ fun ProfileScreen(
                     subtitle = "重温历史上的今天",
                     status = if (onThisDayCount > 0) "${onThisDayCount}条" else null,
                     onClick = onOnThisDayClick
+                )
+
+                SettingsDivider()
+
+                SettingsRow(
+                    icon = Icons.Default.Star,
+                    title = "我的收藏",
+                    subtitle = "快速重温标记为收藏的记忆",
+                    status = if (favoriteCount > 0) "${favoriteCount}条" else null,
+                    onClick = onFavoritesClick
                 )
 
                 if (nextBirthday != null) {

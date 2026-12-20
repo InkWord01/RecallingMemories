@@ -1,8 +1,10 @@
 # 拾忆 (RecallingMemories) - 版本规划与优化文档
 
-## 当前版本：v0.1.66 (Build 67)
+## 当前版本：v0.1.67 (Build 68)
 
 ### 近期更新
+- [x] 「我的」页新增「我的收藏」入口：展示收藏记忆数量，点击直达已启用「仅收藏」筛选的搜索页，可继续叠加关键词/标签/时间等条件并多选批量管理
+- [x] 新增 `ProfileViewModel` 汇总收藏数量；`SearchScreen` 支持 `initialFavoritesOnly`，`SearchViewModel.setFavoritesOnly` 避免重复切换
 - [x] 足迹页新增地点搜索：地图上方搜索框按地点名称过滤标记与地点汇总，匹配忽略大小写、空白与间隔点；无匹配时显示空状态并支持一键清除，筛选后自动重新聚焦匹配地点
 - [x] 新增 `LocationClusterer.matchesQuery/search` 与 1 项单元测试，总测试数提升至 171 项
 - [x] 导出收藏标识与统计：JSON `stats` 新增 `favoriteCount`；Markdown 顶部统计显示收藏条数并在收藏记忆时间标题追加「· ⭐ 收藏」；PDF 收藏记忆时间行追加「★ 收藏」，封面备注显示收藏条数

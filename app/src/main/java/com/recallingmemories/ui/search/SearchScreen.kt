@@ -58,6 +58,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -105,8 +106,12 @@ import java.util.Locale
 fun SearchScreen(
     onBackClick: () -> Unit = {},
     onMemoryClick: (String) -> Unit = {},
+    initialFavoritesOnly: Boolean = false,
     viewModel: SearchViewModel = hiltViewModel()
 ) {
+    LaunchedEffect(initialFavoritesOnly) {
+        if (initialFavoritesOnly) viewModel.setFavoritesOnly(true)
+    }
     val query by viewModel.keyword.collectAsState()
     val results by viewModel.results.collectAsState()
     val hasSearched by viewModel.hasSearched.collectAsState()

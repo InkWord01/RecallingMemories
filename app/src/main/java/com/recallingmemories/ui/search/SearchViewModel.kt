@@ -160,7 +160,13 @@ class SearchViewModel @Inject constructor(
     }
 
     fun toggleFavoritesOnly() {
-        updateFilters(_filters.value.copy(favoritesOnly = !_filters.value.favoritesOnly))
+        setFavoritesOnly(!_filters.value.favoritesOnly)
+    }
+
+    /** 从「我的收藏」入口进入时直接启用仅收藏筛选；重复调用不会改变其它条件。 */
+    fun setFavoritesOnly(enabled: Boolean) {
+        if (_filters.value.favoritesOnly == enabled) return
+        updateFilters(_filters.value.copy(favoritesOnly = enabled))
     }
 
     fun clearFilters() {
