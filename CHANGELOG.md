@@ -1,8 +1,10 @@
 # 拾忆 (RecallingMemories) - 版本规划与优化文档
 
-## 当前版本：v0.1.67 (Build 68)
+## 当前版本：v0.1.68 (Build 69)
 
 ### 近期更新
+- [x] 随机回顾避免连续重复：新增 `RandomReviewPolicy`，多条记忆时排除上一次刚看过的 id（仅剩 1 条时仍正常返回）；时光页「随机回顾」与桌面快捷方式/快捷磁贴随机回忆共用该策略
+- [x] 新增 `RandomReviewPolicyTest` 2 项测试，总测试数提升至 173 项
 - [x] 「我的」页新增「我的收藏」入口：展示收藏记忆数量，点击直达已启用「仅收藏」筛选的搜索页，可继续叠加关键词/标签/时间等条件并多选批量管理
 - [x] 新增 `ProfileViewModel` 汇总收藏数量；`SearchScreen` 支持 `initialFavoritesOnly`，`SearchViewModel.setFavoritesOnly` 避免重复切换
 - [x] 足迹页新增地点搜索：地图上方搜索框按地点名称过滤标记与地点汇总，匹配忽略大小写、空白与间隔点；无匹配时显示空状态并支持一键清除，筛选后自动重新聚焦匹配地点

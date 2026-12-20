@@ -65,6 +65,7 @@ import coil.compose.AsyncImage
 import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.usecase.TimelineDateJumpPolicy
+import com.recallingmemories.domain.usecase.RandomReviewPolicy
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.ui.component.EmptyStateView
 import com.recallingmemories.ui.component.PhotoThumbnail
@@ -100,6 +101,7 @@ fun TimelineScreen(
     val selectedMemory by viewModel.selectedMemory.collectAsState()
     var showMoreMenu by remember { mutableStateOf(false) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    var lastRandomMemoryId by rememberSaveable { mutableStateOf<String?>(null) }
     // 待删除确认的记忆 id（来自详情 sheet 的删除按钮）。
     var pendingDeleteMemoryId by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
@@ -163,9 +165,13 @@ fun TimelineScreen(
                         text = { Text("随机回顾") },
                         onClick = {
                             showMoreMenu = false
-                            val randomMemory = allMemories.randomOrNull()
-                            if (randomMemory != null) {
-                                onMemoryClick(randomMemory.id.toString())
+                            val randomMemoryId = RandomReviewPolicy.pick(
+                                allMemories.map { it.id.toString() },
+                                lastRandomMemoryId
+                            )
+                            if (randomMemoryId != null) {
+                                lastRandomMemoryId = randomMemoryId
+                                onMemoryClick(randomMemoryId)
                             } else {
                                 Toast.makeText(context, "还没有记忆，先记录第一条吧", Toast.LENGTH_SHORT).show()
                             }
