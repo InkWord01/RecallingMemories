@@ -1,7 +1,11 @@
 package com.recallingmemories.ui.navigation
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.ui.graphics.vector.ImageVector
-import com.recallingmemories.ui.component.RecappIcons
 
 sealed class Screen(val route: String) {
     data object Record : Screen("record")
@@ -43,8 +47,9 @@ sealed class Screen(val route: String) {
 }
 
 enum class Tab(val route: String, val label: String, val icon: ImageVector) {
-    Record("record", "记录", RecappIcons.PenNib),
-    Timeline("timeline", "时光", RecappIcons.Hourglass),
-    Map("map", "足迹", RecappIcons.MapMarkerAlt),
-    Profile("profile", "我的", RecappIcons.User)
+    // 统一使用 Material 官方图标，四个图标的可视边界与视觉重心一致，避免底部导航看起来错位。
+    Record("record", "记录", Icons.Default.Edit),
+    Timeline("timeline", "时光", Icons.Default.DateRange),
+    Map("map", "足迹", Icons.Default.LocationOn),
+    Profile("profile", "我的", Icons.Default.Person)
 }

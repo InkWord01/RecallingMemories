@@ -64,6 +64,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import android.util.Log
 import android.widget.Toast
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,9 +88,12 @@ import com.amap.api.maps.model.LatLng
 import com.amap.api.maps.model.LatLngBounds
 import com.amap.api.maps.model.Marker
 import com.amap.api.maps.model.MarkerOptions
+import com.amap.api.maps.model.MyLocationStyle
 import com.recallingmemories.domain.model.Memory
+import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.usecase.LocationClusterer
 import com.recallingmemories.domain.usecase.MapMarkerPolicy
+import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.service.PrivacyConsentManager
 import com.recallingmemories.ui.component.AnimatedMapIllustration
 import com.recallingmemories.ui.component.HintCard
@@ -97,8 +101,10 @@ import com.recallingmemories.ui.component.RecordHeader
 import com.recallingmemories.ui.component.recappBackground
 import com.recallingmemories.ui.theme.AppRadius
 import com.recallingmemories.ui.theme.AppSpacing
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -116,6 +122,16 @@ fun MapScreen(
     val isLocationLoading by viewModel.isLocationLoading.collectAsState()
     var showUnlocatedSheet by rememberSaveable { mutableStateOf(false) }
     var locationQuery by rememberSaveable { mutableStateOf("") }
+    // 所有进入详情的入口（标记点击 / 聚合弹层 / 无地点列表）统一延迟到下一帧再导航，
+    // 避开高德 Marker 点击回调内部或 ModalBottomSheet 退场动画期间直接跳转导致的偶发闪退。
+    var pendingMemoryId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pendingMemoryId) {
+        val memoryId = pendingMemoryId ?: return@LaunchedEffect
+        delay(120)
+        pendingMemoryId = null
+        onMemoryClick(memoryId)
+    }
+    val openMemoryDeferred: (String) -> Unit = { memoryId -> pendingMemoryId = memoryId }
     val filteredClusters = remember(clusters, locationQuery) {
         clusters.filter { LocationClusterer.matchesQuery(it.title, locationQuery) }
     }
@@ -262,7 +278,7 @@ fun MapScreen(
                     clusters = filteredClusters,
                     hasLocationPermission = hasLocationPermission,
                     currentLocation = currentLocation,
-                    onMemoryClick = onMemoryClick,
+                    onMemoryClick = openMemoryDeferred,
                     onRequestLocation = { locationPermissionLauncher.launch(locationPermissions) },
                     onRenameLocation = { cluster, newName, onResult ->
                         viewModel.renameLocation(cluster, newName, onResult)
@@ -286,10 +302,33 @@ fun MapScreen(
                     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 }
             },
-            onMemoryClick = onMemoryClick,
+            onMemoryClick = openMemoryDeferred,
             onDismiss = { showUnlocatedSheet = false }
         )
     }
+}
+
+/** 按「最新记忆优先」查找该打卡点可用的照片缩略图/原图文件；找不到时返回 null。 */
+private fun findClusterPhotoFile(cluster: LocationCluster): File? {
+    val orderedMemories = cluster.memories.sortedByDescending { it.createdAt.time }
+    for (memory in orderedMemories) {
+        for (attachment in memory.sortedAttachments) {
+            if (attachment.kind != Attachment.Kind.PHOTO &&
+                attachment.kind != Attachment.Kind.LIVE_PHOTO
+            ) {
+                continue
+            }
+            val candidates = listOfNotNull(
+                attachment.thumbnailPath?.takeIf { it.isNotBlank() },
+                attachment.path.takeIf { it.isNotBlank() }
+            )
+            for (candidate in candidates) {
+                val file = runCatching { AttachmentStore.resolveFile(candidate) }.getOrNull()
+                if (file != null && file.exists() && file.length() > 0L) return file
+            }
+        }
+    }
+    return null
 }
 
 private fun hasAnyLocationPermission(context: Context): Boolean {
@@ -354,10 +393,11 @@ private fun MapPrivacyGate(
     }
 }
 
-/** 持有 TextureMapView 的创建/销毁状态，保证 onCreate 只调用一次且先于首帧渲染。 */
+/** 持有 TextureMapView 的创建/恢复/销毁状态，保证生命周期调用顺序合法且不重复。 */
 private class MapViewHolder(context: Context) {
     val mapView = TextureMapView(context)
     private var created = false
+    private var resumed = false
     private var destroyed = false
 
     fun ensureCreated() {
@@ -367,12 +407,38 @@ private class MapViewHolder(context: Context) {
         }
     }
 
+    fun resume() {
+        ensureCreated()
+        if (created && !destroyed && !resumed) {
+            resumed = true
+            runCatching { mapView.onResume() }
+        }
+    }
+
+    fun pause() {
+        if (created && !destroyed && resumed) {
+            resumed = false
+            runCatching { mapView.onPause() }
+        }
+    }
+
+    fun saveState() {
+        if (created && !destroyed) {
+            runCatching { mapView.onSaveInstanceState(Bundle()) }
+        }
+    }
+
     fun destroyOnce() {
         if (!destroyed) {
+            pause()
             destroyed = true
             runCatching { mapView.onDestroy() }
         }
     }
+
+    /** 地图 UI 与定位图层只需配置一次，避免每次重组重复 setMyLocationEnabled 触发高德重置视角。 */
+    var uiConfigured = false
+    var appliedLocationPermission: Boolean? = null
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -413,16 +479,16 @@ private fun MapContent(
         }
     }
 
-    // 转发生命周期给 TextureMapView：ON_DESTROY 与 onDispose 只销毁一次，
-    // 并转发 onSaveInstanceState/onLowMemory（通过 ComponentCallbacks2 监听低内存）。
+    // 转发生命周期给 TextureMapView；暂停/保存/销毁均在 MapViewHolder 内做幂等保护，
+    // 真正的 onDestroy 放到 AndroidView.onRelease（视图脱离组合之后），避免原生视图仍挂载时被销毁。
     DisposableEffect(mapHolder, lifecycleOwner) {
         mapHolder.ensureCreated()
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> runCatching { mapView.onResume() }
+                Lifecycle.Event.ON_RESUME -> mapHolder.resume()
                 Lifecycle.Event.ON_PAUSE -> {
-                    runCatching { mapView.onSaveInstanceState(Bundle()) }
-                    runCatching { mapView.onPause() }
+                    mapHolder.saveState()
+                    mapHolder.pause()
                 }
                 Lifecycle.Event.ON_DESTROY -> mapHolder.destroyOnce()
                 else -> {}
@@ -430,7 +496,7 @@ private fun MapContent(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            runCatching { mapView.onResume() }
+            mapHolder.resume()
         }
 
         val componentCallbacks = object : ComponentCallbacks2 {
@@ -448,21 +514,23 @@ private fun MapContent(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             runCatching { context.applicationContext.unregisterComponentCallbacks(componentCallbacks) }
-            runCatching { mapView.onSaveInstanceState(Bundle()) }
-            mapHolder.destroyOnce()
+            mapHolder.saveState()
+            mapHolder.pause()
         }
     }
 
-    // 仅在 clusters 首次加载或数据变化时重建 marker / 调整相机；仅切换轨迹时不重置相机。
+    // 仅在 clusters、轨迹开关、主题色或失败重试时重建 marker / 调整相机；仅切换轨迹时不重置相机。
     var renderedClusters by remember { mutableStateOf<List<LocationCluster>?>(null) }
-    var renderedTrajectory by remember { mutableStateOf<Boolean?>(null) }
+    var renderedSignature by remember { mutableStateOf<String?>(null) }
+    var renderRetryTick by remember { mutableStateOf(0) }
+    val retryState = remember { intArrayOf(0) }
     val markerToCluster = remember { mutableMapOf<Marker, LocationCluster>() }
     val trailColor = MaterialTheme.colorScheme.primary.toArgb()
     val markerColor = MaterialTheme.colorScheme.primary.toArgb()
+    // 强引用位图与描述符，防止 GC 回收底层 Bitmap 后高德地图上的标记凭空消失。
     val markerCache = remember(markerColor) {
-        mutableMapOf<Int, com.amap.api.maps.model.BitmapDescriptor>()
+        mutableMapOf<String, MapMarkerFactory.MarkerVisual>()
     }
-    var renderedTrailColor by remember { mutableStateOf<Int?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         AndroidView(
@@ -471,23 +539,38 @@ private fun MapContent(
                 mapHolder.ensureCreated()
                 mapView
             },
+            onRelease = { mapHolder.destroyOnce() },
             update = { view ->
                 // 地图可能仍处于初始化中或已被销毁，安全判空避免快速切换 Tab 时闪退。
                 val aMap: AMap = runCatching { view.map }.getOrNull() ?: return@AndroidView
                 aMapRef = aMap
-                runCatching {
-                    aMap.uiSettings.apply {
-                        // 关闭高德默认缩放按钮、定位按钮和指南针，改用页面下方自定义样式控件，避免与浮层重叠。
-                        isZoomControlsEnabled = false
-                        isMyLocationButtonEnabled = false
-                        isCompassEnabled = false
-                        isScaleControlsEnabled = false
+                if (!mapHolder.uiConfigured) {
+                    runCatching {
+                        aMap.uiSettings.apply {
+                            // 关闭高德默认缩放按钮、定位按钮和指南针，改用页面下方自定义样式控件，避免与浮层重叠。
+                            isZoomControlsEnabled = false
+                            isMyLocationButtonEnabled = false
+                            isCompassEnabled = false
+                            isScaleControlsEnabled = false
+                        }
                     }
-                    // 显示蓝点定位
-                    aMap.isMyLocationEnabled = hasLocationPermission
+                    mapHolder.uiConfigured = true
+                }
+                if (mapHolder.appliedLocationPermission != hasLocationPermission) {
+                    runCatching {
+                        if (hasLocationPermission) {
+                            // 只展示定位蓝点，不让高德在首次定位成功时自动把相机拉回当前位置、打断标记浏览。
+                            aMap.myLocationStyle = MyLocationStyle()
+                                .myLocationType(MyLocationStyle.LOCATION_TYPE_SHOW)
+                                .showMyLocation(true)
+                        }
+                        aMap.isMyLocationEnabled = hasLocationPermission
+                    }
+                    mapHolder.appliedLocationPermission = hasLocationPermission
                 }
 
-                // 点击 marker：单条记忆直接进详情；同地点多条先弹列表供选择。
+                // 点击 marker：单条记忆直接进详情（由 MapScreen 统一延迟到下一帧导航）；
+                // 同地点多条先弹列表供选择。
                 aMap.setOnMarkerClickListener { marker ->
                     val cluster = markerToCluster[marker]
                     if (cluster != null && cluster.memories.isNotEmpty()) {
@@ -502,36 +585,63 @@ private fun MapContent(
                     }
                 }
 
-                if (renderedClusters == clusters &&
-                    renderedTrajectory == showTrajectory &&
-                    renderedTrailColor == trailColor
-                ) {
+                val signature = "${clusters.hashCode()}|$showTrajectory|$trailColor|$markerColor|$renderRetryTick"
+                if (renderedSignature == signature) {
                     return@AndroidView
                 }
                 val clustersChanged = renderedClusters != clusters
-                renderedClusters = clusters
-                renderedTrajectory = showTrajectory
-                renderedTrailColor = trailColor
-
-                runCatching {
+                val renderResult = runCatching {
                     aMap.clear()
                     markerToCluster.clear()
-                    val points = clusters.mapNotNull { cluster ->
+                    if (markerCache.size > 64) markerCache.clear()
+                    val points = mutableListOf<LatLng>()
+                    clusters.forEach { cluster ->
                         val latLng = LatLng(cluster.latitude, cluster.longitude)
                         val count = cluster.memories.size
-                        val icon = markerCache.getOrPut(count) {
-                            MapMarkerFactory.createPin(context, markerColor, count)
+                        val previewMemory = cluster.memories.maxByOrNull { it.createdAt.time }
+                            ?: cluster.memories.firstOrNull()
+                        val title = MapMarkerPolicy.markerTitle(
+                            locationName = cluster.title,
+                            memoryText = previewMemory?.text.orEmpty()
+                        )
+                        val subtitle = MapMarkerPolicy.markerSubtitle(
+                            memoryText = previewMemory?.text.orEmpty(),
+                            count = count
+                        )
+                        val photoFile = findClusterPhotoFile(cluster)
+                        val cacheKey = listOf(
+                            cluster.latitude,
+                            cluster.longitude,
+                            title,
+                            subtitle,
+                            count,
+                            photoFile?.absolutePath ?: "-",
+                            markerColor
+                        ).joinToString("|")
+                        val visual = markerCache.getOrPut(cacheKey) {
+                            MapMarkerFactory.createMarker(
+                                context = context,
+                                accentColor = markerColor,
+                                title = title,
+                                subtitle = subtitle,
+                                photoFile = photoFile
+                            )
                         }
                         val marker = aMap.addMarker(
                             MarkerOptions()
                                 .position(latLng)
                                 .anchor(0.5f, 1f)
-                                .icon(icon)
-                                .title(cluster.title)
-                                .snippet("共 $count 条打卡记忆")
+                                .icon(visual.descriptor)
+                                .title(title)
+                                .snippet(subtitle)
                         )
-                        marker?.let { markerToCluster[it] = cluster }
-                        latLng
+                        if (marker != null) {
+                            markerToCluster[marker] = cluster
+                            points += latLng
+                        }
+                    }
+                    if (clusters.isNotEmpty() && points.size < clusters.size) {
+                        error("地图标记未全部添加成功（${points.size}/${clusters.size}），稍后重试")
                     }
 
                     // 自动定位相机：仅一个地点时聚焦到该点，避免 LatLngBounds 单点失效导致标记跑出屏幕。
@@ -565,6 +675,17 @@ private fun MapContent(
                                     .setDottedLine(false)
                             )
                         }
+                    }
+                }
+                if (renderResult.isSuccess) {
+                    retryState[0] = 0
+                    renderedClusters = clusters
+                    renderedSignature = signature
+                } else {
+                    Log.w("MapScreen", "地图标记渲染失败，准备重试", renderResult.exceptionOrNull())
+                    if (retryState[0] < 3) {
+                        retryState[0] += 1
+                        view.postDelayed({ renderRetryTick += 1 }, 450L)
                     }
                 }
             }
