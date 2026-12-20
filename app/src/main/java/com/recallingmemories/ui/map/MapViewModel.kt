@@ -100,6 +100,57 @@ class MapViewModel @Inject constructor(
         }
     }
 
+    /** 重命名一个地点聚合下的全部记忆，只改地点名称并保留坐标。 */
+    fun renameLocation(
+        cluster: LocationCluster,
+        rawNewName: String,
+        onResult: (success: Boolean, message: String) -> Unit = { _, _ -> }
+    ) {
+        val normalized = LocationClusterer.normalizeEditableName(rawNewName)
+        if (normalized == null) {
+            onResult(false, "地点名称不能为空")
+            return
+        }
+        val ids = cluster.memories.map { it.id.toString() }
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val updated = withContext(Dispatchers.IO) {
+                    memoryRepository.renameLocationForMemories(ids, normalized)
+                }
+                onResult(
+                    true,
+                    if (updated > 0) "已重命名为「$normalized」" else "地点名称未变化"
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                onResult(false, "重命名失败，请重试")
+            }
+        }
+    }
+
+    /** 移除一个地点聚合下全部记忆的地点与坐标（不删除记忆本身）。 */
+    fun removeLocation(
+        cluster: LocationCluster,
+        onResult: (success: Boolean, message: String) -> Unit = { _, _ -> }
+    ) {
+        val ids = cluster.memories.map { it.id.toString() }
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val updated = withContext(Dispatchers.IO) {
+                    memoryRepository.clearLocationForMemories(ids)
+                }
+                onResult(true, "已移除「${cluster.title}」的 $updated 条记忆地点")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                onResult(false, "移除地点失败，请重试")
+            }
+        }
+    }
+
     /**
      * 把一条无地点记忆补充到当前位置：重新获取一次当前位置，仅更新地点字段，
      * 不触碰人物、附件、标签等既有数据。

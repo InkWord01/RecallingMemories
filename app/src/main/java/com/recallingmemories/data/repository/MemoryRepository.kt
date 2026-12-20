@@ -85,6 +85,50 @@ class MemoryRepository @Inject constructor(
     }
 
     /**
+     * 批量重命名某地点下全部记忆：保留各自原有坐标，只替换地点名称；
+     * 在单个事务内完成并仅刷新一次小组件，返回实际更新条数。
+     */
+    suspend fun renameLocationForMemories(memoryIds: Collection<String>, rawNewName: String): Int {
+        val newName = com.recallingmemories.domain.usecase.LocationClusterer
+            .normalizeEditableName(rawNewName) ?: return 0
+        if (memoryIds.isEmpty()) return 0
+        val updatedCount = database.withTransaction {
+            var updated = 0
+            memoryIds.distinct().forEach { id ->
+                val entity = memoryDao.getById(id) ?: return@forEach
+                if (entity.locationName != newName) {
+                    memoryDao.updateLocation(entity.id, newName, entity.latitude, entity.longitude)
+                    updated++
+                }
+            }
+            updated
+        }
+        if (updatedCount > 0) refreshWidgetSafely()
+        return updatedCount
+    }
+
+    /**
+     * 批量移除某地点下全部记忆的地点名称与坐标（不删除记忆本身），
+     * 在单个事务内完成并仅刷新一次小组件，返回实际更新条数。
+     */
+    suspend fun clearLocationForMemories(memoryIds: Collection<String>): Int {
+        if (memoryIds.isEmpty()) return 0
+        val updatedCount = database.withTransaction {
+            var updated = 0
+            memoryIds.distinct().forEach { id ->
+                val entity = memoryDao.getById(id) ?: return@forEach
+                if (entity.locationName != null || entity.latitude != null || entity.longitude != null) {
+                    memoryDao.updateLocation(entity.id, null, null, null)
+                    updated++
+                }
+            }
+            updated
+        }
+        if (updatedCount > 0) refreshWidgetSafely()
+        return updatedCount
+    }
+
+    /**
      * 在单个数据库事务内重命名/合并标签：替换所有包含 [from] 的记忆，
      * 自动去重并保留其他标签，返回被更新的记忆条数。失败时整个事务回滚。
      */

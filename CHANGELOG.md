@@ -1,8 +1,10 @@
 # 拾忆 (RecallingMemories) - 版本规划与优化文档
 
-## 当前版本：v0.1.68 (Build 69)
+## 当前版本：v0.1.69 (Build 70)
 
 ### 近期更新
+- [x] 足迹页新增「地点列表」与地点管理：右上角入口列出全部地点及条数/最近记录时间，点击查看该地点全部记忆；支持重命名地点（统一修改该地点下记忆名称并保留坐标）与移除地点（清空地点和坐标但保留记忆正文、标签、附件，可在无地点记忆中补录），批量操作在单事务内完成并仅刷新一次小组件
+- [x] 新增 `LocationClusterer.normalizeEditableName`、`MemoryRepository.renameLocationForMemories/clearLocationForMemories` 与 1 项单元测试，总测试数提升至 174 项
 - [x] 随机回顾避免连续重复：新增 `RandomReviewPolicy`，多条记忆时排除上一次刚看过的 id（仅剩 1 条时仍正常返回）；时光页「随机回顾」与桌面快捷方式/快捷磁贴随机回忆共用该策略
 - [x] 新增 `RandomReviewPolicyTest` 2 项测试，总测试数提升至 173 项
 - [x] 「我的」页新增「我的收藏」入口：展示收藏记忆数量，点击直达已启用「仅收藏」筛选的搜索页，可继续叠加关键词/标签/时间等条件并多选批量管理

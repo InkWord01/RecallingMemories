@@ -25,12 +25,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -236,7 +238,13 @@ fun MapScreen(
                     clusters = filteredClusters,
                     hasLocationPermission = hasLocationPermission,
                     onMemoryClick = onMemoryClick,
-                    onRequestLocation = { locationPermissionLauncher.launch(locationPermissions) }
+                    onRequestLocation = { locationPermissionLauncher.launch(locationPermissions) },
+                    onRenameLocation = { cluster, newName, onResult ->
+                        viewModel.renameLocation(cluster, newName, onResult)
+                    },
+                    onRemoveLocation = { cluster, onResult ->
+                        viewModel.removeLocation(cluster, onResult)
+                    }
                 )
             }
         }
@@ -326,7 +334,9 @@ private fun MapContent(
     clusters: List<LocationCluster>,
     hasLocationPermission: Boolean,
     onMemoryClick: (String) -> Unit,
-    onRequestLocation: () -> Unit
+    onRequestLocation: () -> Unit,
+    onRenameLocation: (LocationCluster, String, (Boolean, String) -> Unit) -> Unit,
+    onRemoveLocation: (LocationCluster, (Boolean, String) -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -335,6 +345,9 @@ private fun MapContent(
     var showTrajectory by rememberSaveable { mutableStateOf(false) }
     // 同一地点存在多条记忆时，先弹出列表让用户选择，而不是强行打开最新一条。
     var selectedCluster by remember { mutableStateOf<LocationCluster?>(null) }
+    var showLocationList by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<LocationCluster?>(null) }
+    var removeTarget by remember { mutableStateOf<LocationCluster?>(null) }
 
     LaunchedEffect(clusters.size) {
         if (clusters.size < 2) showTrajectory = false
@@ -513,6 +526,25 @@ private fun MapContent(
             }
         }
 
+        // 地点列表入口：不点地图标记也能查看全部地点，并可重命名或移除地点。
+        Surface(
+            onClick = { showLocationList = true },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(12.dp),
+            shape = RoundedCornerShape(100.dp),
+            color = MaterialTheme.colorScheme.background.copy(alpha = 0.92f),
+            shadowElevation = 2.dp
+        ) {
+            Text(
+                text = "地点列表",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            )
+        }
+
         // 至少两个地点时才显示轨迹开关，并带明确文字标签。
         if (clusters.size >= 2) {
             ExtendedFloatingActionButton(
@@ -566,7 +598,18 @@ private fun MapContent(
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        TextButton(onClick = { renameTarget = cluster }) {
+                            Text("重命名地点")
+                        }
+                        TextButton(onClick = { removeTarget = cluster }) {
+                            Text("移除地点", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
                     val timeFormat = SimpleDateFormat("yyyy年M月d日 HH:mm", Locale.CHINA)
                     cluster.memories.forEach { memory ->
                         Surface(
@@ -613,6 +656,178 @@ private fun MapContent(
                     }
                 }
             }
+        }
+
+        if (showLocationList) {
+            ModalBottomSheet(
+                onDismissRequest = { showLocationList = false },
+                containerColor = MaterialTheme.colorScheme.background
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 32.dp)
+                ) {
+                    Text(
+                        text = "地点列表",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "共 ${clusters.size} 个地点，点击查看全部记忆或管理地点",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    val listDateFormat = SimpleDateFormat("yyyy年M月d日", Locale.CHINA)
+                    clusters.forEach { cluster ->
+                        val latestMillis = cluster.memories.maxOfOrNull { it.createdAt.time }
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(AppRadius.card),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    onClick = {
+                                        showLocationList = false
+                                        selectedCluster = cluster
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    color = androidx.compose.ui.graphics.Color.Transparent
+                                ) {
+                                    Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                                        Text(
+                                            text = cluster.title,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Text(
+                                            text = "${cluster.memories.size} 条记忆" +
+                                                (latestMillis?.let { " · 最近 ${listDateFormat.format(java.util.Date(it))}" } ?: ""),
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                IconButton(onClick = {
+                                    showLocationList = false
+                                    renameTarget = cluster
+                                }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = "重命名地点 ${cluster.title}",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(onClick = {
+                                    showLocationList = false
+                                    removeTarget = cluster
+                                }) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteOutline,
+                                        contentDescription = "移除地点 ${cluster.title}",
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                }
+            }
+        }
+
+        renameTarget?.let { cluster ->
+            var newName by remember(cluster) { mutableStateOf(cluster.title) }
+            AlertDialog(
+                onDismissRequest = { renameTarget = null },
+                title = { Text("重命名地点") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "将把「${cluster.title}」下 ${cluster.memories.size} 条记忆的地点名称统一修改，坐标保持不变。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = newName,
+                            onValueChange = { newName = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("地点名称") }
+                        )
+                    }
+                },
+                confirmButton = {
+                    val normalized = LocationClusterer.normalizeEditableName(newName)
+                    TextButton(
+                        enabled = normalized != null && normalized != cluster.title,
+                        onClick = {
+                            val targetName = LocationClusterer.normalizeEditableName(newName)
+                            if (targetName != null) {
+                                onRenameLocation(cluster, targetName) { success, message ->
+                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                    if (success) {
+                                        renameTarget = null
+                                        selectedCluster = null
+                                    }
+                                }
+                            }
+                        }
+                    ) {
+                        Text("保存")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { renameTarget = null }) {
+                        Text("取消")
+                    }
+                }
+            )
+        }
+
+        removeTarget?.let { cluster ->
+            AlertDialog(
+                onDismissRequest = { removeTarget = null },
+                title = { Text("移除这个地点？") },
+                text = {
+                    Text(
+                        "将清除「${cluster.title}」下 ${cluster.memories.size} 条记忆的地点与坐标，记忆正文、标签和附件不会受影响；之后可在无地点记忆中重新补录。"
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        onRemoveLocation(cluster) { success, message ->
+                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                            if (success) {
+                                removeTarget = null
+                                selectedCluster = null
+                            }
+                        }
+                    }) {
+                        Text("移除", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { removeTarget = null }) {
+                        Text("取消")
+                    }
+                }
+            )
         }
     }
 }

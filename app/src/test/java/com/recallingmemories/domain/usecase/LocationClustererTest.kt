@@ -94,6 +94,14 @@ class LocationClustererTest {
     }
 
     @Test
+    fun `normalizeEditableName trims collapses whitespace and rejects blank`() {
+        assertEquals("南京 玄武湖", LocationClusterer.normalizeEditableName("  南京   玄武湖  "))
+        assertEquals("玄武湖", LocationClusterer.normalizeEditableName("玄武湖"))
+        assertEquals(null, LocationClusterer.normalizeEditableName("   "))
+        assertEquals(null, LocationClusterer.normalizeEditableName("\n\t"))
+    }
+
+    @Test
     fun `clusters sort by memory count desc then title asc`() {
         val singleB = memory("b", "B 地点", 31.0, 121.0)
         val singleA = memory("a", "A 地点", 32.0, 122.0)

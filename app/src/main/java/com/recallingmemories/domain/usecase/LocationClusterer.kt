@@ -82,4 +82,8 @@ object LocationClusterer {
     /** 按地点名称筛选聚类结果，保持原有排序不变。 */
     fun search(groups: List<LocationGroup>, query: String): List<LocationGroup> =
         groups.filter { matchesQuery(it.title, query) }
+
+    /** 地点重命名输入清洗：去除首尾空白、合并连续空白并折叠为一个空格，空名称返回 null。 */
+    fun normalizeEditableName(raw: String): String? =
+        raw.trim().replace(Regex("\\s+"), " ").takeIf { it.isNotEmpty() }
 }
