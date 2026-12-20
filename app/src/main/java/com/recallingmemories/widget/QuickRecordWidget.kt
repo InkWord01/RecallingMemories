@@ -93,7 +93,7 @@ class QuickRecordWidget : GlanceAppWidget() {
                                 )
                             )
                             Text(
-                                text = "最近一条 · 点开查看",
+                                text = WidgetContentPolicy.latestMeta(latest),
                                 maxLines = 1,
                                 style = TextStyle(
                                     color = ColorProvider(Color.White.copy(alpha = 0.55f))

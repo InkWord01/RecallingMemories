@@ -31,6 +31,22 @@ class WidgetContentPolicyTest {
     }
 
     @Test
+    fun detailLineCombinesLocationWeatherFavoriteAndLatestMeta() {
+        val memory = Memory(locationName = " 玄武湖 ", weatherIcon = "sunny", isFavorite = true)
+        assertEquals("📍 玄武湖 · ☀️ 晴 · ★ 收藏", WidgetContentPolicy.detailLine(memory))
+        assertEquals(
+            "☀️ 晴 · ★ 收藏",
+            WidgetContentPolicy.detailLine(Memory(weatherIcon = "sunny", isFavorite = true))
+        )
+        assertNull(WidgetContentPolicy.detailLine(Memory(locationName = " ", weatherIcon = "unknown")))
+        assertEquals(
+            "最近一条 · ☀️ 晴 · ★ 收藏 · 点开查看",
+            WidgetContentPolicy.latestMeta(memory)
+        )
+        assertEquals("最近一条 · 点开查看", WidgetContentPolicy.latestMeta(Memory()))
+    }
+
+    @Test
     fun yearsAgoCountsCalendarYearsAndNeverNegative() {
         val created = Date(millisOf(2023, 12, 20))
         assertEquals(3, WidgetContentPolicy.yearsAgo(created, millisOf(2026, 12, 20), zone))

@@ -92,9 +92,9 @@ class OnThisDayWidget : GlanceAppWidget() {
                         modifier = GlanceModifier.padding(top = 6)
                     )
 
-                    memory.locationName?.takeIf { it.isNotBlank() }?.let { location ->
+                    WidgetContentPolicy.detailLine(memory)?.let { detail ->
                         Text(
-                            text = "📍 $location",
+                            text = detail,
                             maxLines = 1,
                             style = TextStyle(
                                 color = ColorProvider(Color.White.copy(alpha = 0.7f))
