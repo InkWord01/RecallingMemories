@@ -91,6 +91,7 @@ import com.recallingmemories.domain.model.SavedSearch
 import com.recallingmemories.domain.model.SearchDatePreset
 import com.recallingmemories.domain.model.SearchFilters
 import com.recallingmemories.domain.model.SearchSortOrder
+import com.recallingmemories.domain.model.WeatherOptions
 import com.recallingmemories.domain.usecase.SearchHighlightPolicy
 import com.recallingmemories.domain.usecase.SearchSelectionPolicy
 import com.recallingmemories.service.AttachmentStore
@@ -241,7 +242,7 @@ fun SearchScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 10.dp),
-                placeholder = { Text("搜索文字、地点、人物、标签") },
+                placeholder = { Text("搜索文字、地点、人物、标签、天气") },
                 leadingIcon = {
                     Icon(Icons.Default.Search, contentDescription = null)
                 },
@@ -1005,6 +1006,20 @@ private fun SearchResultRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+
+                WeatherOptions.displayText(memory.weatherIcon)?.let { weather ->
+                    Text(
+                        text = highlightKeyword(
+                            text = weather,
+                            keyword = keyword,
+                            highlightColor = MaterialTheme.colorScheme.primary,
+                            highlightBackground = MaterialTheme.colorScheme.primaryContainer
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
                     )
                 }
 

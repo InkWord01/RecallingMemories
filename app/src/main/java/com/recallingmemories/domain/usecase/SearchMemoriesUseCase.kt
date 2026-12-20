@@ -2,6 +2,7 @@ package com.recallingmemories.domain.usecase
 
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.model.SearchSortOrder
+import com.recallingmemories.domain.model.WeatherOptions
 import javax.inject.Inject
 
 class SearchMemoriesUseCase @Inject constructor() {
@@ -34,6 +35,7 @@ class SearchMemoriesUseCase @Inject constructor() {
                     append(memory.text)
                     memory.locationName?.let { append(" $it") }
                     memory.moodTag?.let { append(" $it") }
+                    WeatherOptions.fromCode(memory.weatherIcon)?.let { append(" ${it.label}") }
                     memory.tags.forEach { append(" $it") }
                     memory.people.forEach { append(" ${it.name}") }
                 }
@@ -88,6 +90,9 @@ class SearchMemoriesUseCase @Inject constructor() {
             if (tags.any { it.contains(token, ignoreCase = true) }) score += 4
             if (people.any { it.name.contains(token, ignoreCase = true) }) score += 4
             if (moodTag?.contains(token, ignoreCase = true) == true) score += 2
+            if (WeatherOptions.fromCode(weatherIcon)?.label?.contains(token, ignoreCase = true) == true) {
+                score += 2
+            }
         }
         return score
     }

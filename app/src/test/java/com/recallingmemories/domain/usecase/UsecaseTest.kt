@@ -45,6 +45,19 @@ class SearchMemoriesUseCaseTest {
     }
 
     @Test
+    fun keywordSearchMatchesWeatherLabelAndIgnoresUnknownCodes() {
+        val sunny = Memory(text = "公园散步", weatherIcon = "sunny")
+        val rainy = Memory(text = "公园散步", weatherIcon = "rain")
+        val unknown = Memory(text = "公园散步", weatherIcon = "storm-code")
+        val results = useCase(listOf(rainy, unknown, sunny), keyword = "晴")
+        assertEquals(listOf(sunny.id), results.map { it.id })
+
+        val thunder = Memory(text = "下午", weatherIcon = "thunder")
+        val rainResults = useCase(listOf(rainy, thunder), keyword = "雷阵雨")
+        assertEquals(listOf(thunder.id), rainResults.map { it.id })
+    }
+
+    @Test
     fun filtersByMoodAttachmentAndLocation() {
         val withPhoto = Memory(
             text = "湖边日落",
