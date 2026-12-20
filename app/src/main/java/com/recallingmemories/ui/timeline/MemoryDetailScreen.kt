@@ -1,5 +1,8 @@
 package com.recallingmemories.ui.timeline
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -84,6 +87,7 @@ import com.recallingmemories.domain.model.Person
 import com.recallingmemories.domain.model.WeatherOptions
 import com.recallingmemories.domain.usecase.AttachmentOrderPolicy
 import com.recallingmemories.domain.usecase.EditHistory
+import com.recallingmemories.domain.usecase.MemoryPlainTextPolicy
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.service.VideoSupport
 import com.recallingmemories.ui.component.AudioAttachmentItem
@@ -543,6 +547,23 @@ fun MemoryDetailScreen(
                             if (!VideoSupport.openWithSystemPlayer(context, file)) {
                                 Toast.makeText(context, "无法打开视频，文件可能已被移除", Toast.LENGTH_SHORT).show()
                             }
+                        },
+                        onCopyClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val copied = clipboard?.let {
+                                it.setPrimaryClip(
+                                    ClipData.newPlainText(
+                                        "记忆文字",
+                                        MemoryPlainTextPolicy.format(mem)
+                                    )
+                                )
+                                true
+                            } ?: false
+                            Toast.makeText(
+                                context,
+                                if (copied) "已复制记忆文字" else "复制失败，请重试",
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     )
                 }
@@ -966,7 +987,8 @@ private fun EditAttachmentsSection(
 private fun ReadContent(
     mem: Memory,
     onImageClick: (File) -> Unit = {},
-    onVideoClick: (File) -> Unit = {}
+    onVideoClick: (File) -> Unit = {},
+    onCopyClick: () -> Unit = {}
 ) {
     // Mood + date header
     mem.moodTag?.let {
@@ -987,11 +1009,23 @@ private fun ReadContent(
     Spacer(modifier = Modifier.height(12.dp))
 
     val dateFormat = SimpleDateFormat("yyyy 年 M 月 d 日 EEEE", Locale.CHINA)
-    Text(
-        text = dateFormat.format(mem.createdAt),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = dateFormat.format(mem.createdAt),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+        TextButton(
+            onClick = onCopyClick,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+        ) {
+            Text("复制文字", style = MaterialTheme.typography.labelMedium)
+        }
+    }
 
     WeatherOptions.displayText(mem.weatherIcon)?.let { weatherText ->
         Spacer(modifier = Modifier.height(6.dp))
