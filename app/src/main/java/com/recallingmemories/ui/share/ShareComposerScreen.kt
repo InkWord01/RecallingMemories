@@ -468,6 +468,12 @@ fun ShareComposerScreen(
                     onCheckedChange = { options = options.copy(hideLocation = it) }
                 )
                 SwitchSettingRow(
+                    title = "隐藏天气",
+                    subtitle = "不显示天气图标与文字",
+                    checked = options.hideWeather,
+                    onCheckedChange = { options = options.copy(hideWeather = it) }
+                )
+                SwitchSettingRow(
                     title = "隐藏人物",
                     subtitle = "不显示同行人姓名与头像",
                     checked = options.hidePeople,

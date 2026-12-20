@@ -32,6 +32,19 @@ class ShareCardPolicyTest {
     }
 
     @Test
+    fun metaLineCombinesLocationAndWeatherAndHonorsPrivacySwitches() {
+        val memory = Memory(locationName = "南京 · 玄武湖", weatherIcon = "sunny")
+        assertEquals("📍 南京 · 玄武湖 · ☀️ 晴", ShareCardPolicy.metaLine(memory, ShareCardOptions()))
+        assertEquals("☀️ 晴", ShareCardPolicy.visibleWeather(memory, ShareCardOptions()))
+        assertEquals("📍 南京 · 玄武湖", ShareCardPolicy.metaLine(memory, ShareCardOptions(hideWeather = true)))
+        assertEquals("☀️ 晴", ShareCardPolicy.metaLine(memory, ShareCardOptions(hideLocation = true)))
+        assertNull(ShareCardPolicy.metaLine(memory, ShareCardOptions(hideLocation = true, hideWeather = true)))
+        assertNull(ShareCardPolicy.visibleWeather(Memory(weatherIcon = "unknown"), ShareCardOptions()))
+        assertEquals("📍 南京", ShareCardPolicy.metaLine(Memory(locationName = "南京", weatherIcon = "unknown"), ShareCardOptions()))
+        assertNull(ShareCardPolicy.metaLine(Memory(), ShareCardOptions()))
+    }
+
+    @Test
     fun dateFormatRespectsStyleAndHiddenTime() {
         val date = Date(1_767_300_000_000L) // 2026-01-01 08:00:00 +08:00
         val full = ShareCardPolicy.formatDate(date, ShareDateStyle.YEAR_MONTH_DAY, hideSpecificTime = false)

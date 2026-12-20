@@ -103,12 +103,12 @@ class ShareCardRenderer @Inject constructor(
         canvas.drawText(dateText, pad, topBaseline, datePaint)
         var headerBottom = topBaseline + w * 0.022f
 
-        val location = ShareCardPolicy.visibleLocation(memory, options)
-        if (location != null) {
+        val meta = ShareCardPolicy.metaLine(memory, options)
+        if (meta != null) {
             val locPaint = textPaint("#B9B3D6", w * 0.027f)
             val locBaseline = headerBottom + locPaint.textSize
             canvas.drawText(
-                ellipsize("📍 $location", locPaint, w - pad * 2f),
+                ellipsize(meta, locPaint, w - pad * 2f),
                 pad,
                 locBaseline,
                 locPaint
@@ -250,7 +250,7 @@ class ShareCardRenderer @Inject constructor(
             null
         }
         val datePaint = textPaint("#80000000", w * 0.022f)
-        val location = ShareCardPolicy.visibleLocation(memory, options)
+        val meta = ShareCardPolicy.metaLine(memory, options)
         val locPaint = textPaint("#99000000", w * 0.021f)
         val people = ShareCardPolicy.visiblePeople(memory, options)
         val brandPaint = textPaint("#80000000", w * 0.020f, serif = true)
@@ -260,7 +260,7 @@ class ShareCardRenderer @Inject constructor(
         var captionHeight = 0f
         if (bodyLayout != null) captionHeight += bodyLayout.height + gap
         captionHeight += datePaint.textSize * 1.35f
-        if (location != null) captionHeight += locPaint.textSize * 1.35f
+        if (meta != null) captionHeight += locPaint.textSize * 1.35f
         if (people.isNotEmpty()) captionHeight += peopleRowHeight + gap
         if (options.showWatermark) captionHeight += brandPaint.textSize * 1.45f
 
@@ -294,10 +294,10 @@ class ShareCardRenderer @Inject constructor(
         canvas.drawText(ellipsize(dateText, datePaint, innerWidth), innerLeft, dateBaseline, datePaint)
         y = dateBaseline + gap * 0.4f
 
-        if (location != null) {
+        if (meta != null) {
             val locBaseline = y + locPaint.textSize * 1.1f
             canvas.drawText(
-                ellipsize("📍 $location", locPaint, innerWidth),
+                ellipsize(meta, locPaint, innerWidth),
                 innerLeft,
                 locBaseline,
                 locPaint
@@ -370,12 +370,12 @@ class ShareCardRenderer @Inject constructor(
         canvas.drawText(ellipsize(dateText, datePaint, w - pad * 2f), pad, dateBaseline, datePaint)
         var headerBottom = dateBaseline + datePaint.textSize * 0.35f
 
-        val location = ShareCardPolicy.visibleLocation(memory, options)
-        if (location != null) {
+        val meta = ShareCardPolicy.metaLine(memory, options)
+        if (meta != null) {
             val locPaint = textPaint("#99523828", w * 0.026f)
             val locBaseline = headerBottom + locPaint.textSize
             canvas.drawText(
-                ellipsize("📍 $location", locPaint, w - pad * 2f),
+                ellipsize(meta, locPaint, w - pad * 2f),
                 pad,
                 locBaseline,
                 locPaint

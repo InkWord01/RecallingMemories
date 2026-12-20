@@ -21,6 +21,7 @@ enum class ShareDateStyle(val label: String) {
 data class ShareCardOptions(
     val aspect: ShareCardAspect = ShareCardAspect.RATIO_3_4,
     val hideLocation: Boolean = false,
+    val hideWeather: Boolean = false,
     val hidePeople: Boolean = false,
     val hideSpecificTime: Boolean = false,
     val dateStyle: ShareDateStyle = ShareDateStyle.YEAR_MONTH_DAY,

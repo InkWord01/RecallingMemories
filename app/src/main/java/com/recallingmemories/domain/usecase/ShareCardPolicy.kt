@@ -5,6 +5,7 @@ import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.model.Person
 import com.recallingmemories.domain.model.ShareCardOptions
 import com.recallingmemories.domain.model.ShareDateStyle
+import com.recallingmemories.domain.model.WeatherOptions
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -27,6 +28,21 @@ object ShareCardPolicy {
     fun visibleLocation(memory: Memory, options: ShareCardOptions): String? {
         if (options.hideLocation) return null
         return memory.locationName?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    fun visibleWeather(memory: Memory, options: ShareCardOptions): String? {
+        if (options.hideWeather) return null
+        return WeatherOptions.displayText(memory.weatherIcon)
+    }
+
+    /** 顶部元信息行：地点与天气合并展示以减少占行，未知天气码安全忽略。 */
+    fun metaLine(memory: Memory, options: ShareCardOptions): String? {
+        val location = visibleLocation(memory, options)
+        val weather = visibleWeather(memory, options)
+        return listOfNotNull(
+            location?.let { "📍 $it" },
+            weather
+        ).joinToString(" · ").takeIf { it.isNotEmpty() }
     }
 
     fun visiblePeople(memory: Memory, options: ShareCardOptions): List<Person> {
