@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -49,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.recallingmemories.data.db.PersonWithMemoryCount
@@ -70,7 +72,8 @@ data class PersonFormData(
     val avatarPath: String?,
     val relationship: String?,
     val birthday: String?,
-    val note: String?
+    val note: String?,
+    val phone: String? = null
 )
 
 private val RELATIONSHIP_PRESETS = listOf("家人", "朋友", "同事", "同学", "恋人")
@@ -78,6 +81,7 @@ private val RELATIONSHIP_PRESETS = listOf("家人", "朋友", "同事", "同学"
 fun PersonWithMemoryCount.toPersonEntity(): PersonEntity = PersonEntity(
     id = id,
     name = name,
+    phone = phone,
     contactIdentifier = contactIdentifier,
     avatarPath = avatarPath,
     relationship = relationship,
@@ -113,10 +117,12 @@ fun PersonInputDialog(
     initialRelationship: String? = null,
     initialBirthday: String? = null,
     initialNote: String? = null,
+    initialPhone: String? = null,
     onConfirm: (PersonFormData) -> Unit,
     onDismiss: () -> Unit
 ) {
     var name by remember(initialName) { mutableStateOf(initialName) }
+    var phone by remember(initialPhone) { mutableStateOf(initialPhone.orEmpty()) }
     // 未选新图时保留原头像；选中 Uri 后只在点击确认时复制落盘，取消不会产生孤立文件。
     var avatarPath by remember(initialAvatarPath) { mutableStateOf(initialAvatarPath) }
     var selectedUri by remember { mutableStateOf<Uri?>(null) }
@@ -142,6 +148,7 @@ fun PersonInputDialog(
         if (trimmedName.isEmpty() || savingAvatar) return
         val relationshipValue = relationship.trim().takeIf { it.isNotBlank() }
         val noteValue = note.trim().takeIf { it.isNotBlank() }
+        val phoneValue = phone.trim().takeIf { it.isNotBlank() }
         val uriToSave = selectedUri
         if (uriToSave == null) {
             onConfirm(
@@ -151,7 +158,8 @@ fun PersonInputDialog(
                     avatarPath = avatarPath.orEmpty(),
                     relationship = relationshipValue,
                     birthday = birthday?.takeIf { it.isNotBlank() },
-                    note = noteValue
+                    note = noteValue,
+                    phone = phoneValue
                 )
             )
         } else {
@@ -168,7 +176,8 @@ fun PersonInputDialog(
                             avatarPath = saved.path,
                             relationship = relationshipValue,
                             birthday = birthday?.takeIf { it.isNotBlank() },
-                            note = noteValue
+                            note = noteValue,
+                            phone = phoneValue
                         )
                     )
                 } else {
@@ -240,6 +249,17 @@ fun PersonInputDialog(
                     label = { Text("姓名") },
                     singleLine = true,
                     enabled = !savingAvatar,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = { phone = it },
+                    label = { Text("手机号（可选）") },
+                    singleLine = true,
+                    enabled = !savingAvatar,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     modifier = Modifier.fillMaxWidth()
                 )
 

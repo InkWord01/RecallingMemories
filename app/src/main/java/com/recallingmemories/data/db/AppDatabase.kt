@@ -17,7 +17,7 @@ import com.recallingmemories.data.model.PersonEntity
         AttachmentEntity::class,
         MemoryPersonCrossRef::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -27,7 +27,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun attachmentDao(): AttachmentDao
 
     companion object {
-        const val DB_VERSION = 4
+        const val DB_VERSION = 5
 
         /**
          * v1 → v2：为 memory_person_cross_ref 的 personId / memoryId 建立索引，
@@ -57,6 +57,15 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_3_4: Migration = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `memories` ADD COLUMN `isFavorite` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /**
+         * v4 → v5：人物新增手机号字段（可空），可从本机通讯录导入或手动填写。
+         */
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `persons` ADD COLUMN `phone` TEXT")
             }
         }
     }

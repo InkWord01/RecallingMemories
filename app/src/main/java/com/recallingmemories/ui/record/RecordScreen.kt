@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,16 +33,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddPhotoAlternate
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.VideoLibrary
-import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.EmojiEmotions
+import androidx.compose.material.icons.outlined.FormatBold
+import androidx.compose.material.icons.outlined.FormatItalic
+import androidx.compose.material.icons.outlined.FormatListBulleted
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -89,6 +96,7 @@ import com.recallingmemories.data.model.PersonEntity
 import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.DailyPromptProvider
 import com.recallingmemories.domain.model.RecordTemplate
+import com.recallingmemories.domain.usecase.MarkdownFormat
 import com.recallingmemories.domain.usecase.TagOperations
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.service.PrivacyConsentManager
@@ -100,6 +108,7 @@ import com.recallingmemories.ui.component.formatAudioDuration
 import com.recallingmemories.ui.component.AvatarView
 import com.recallingmemories.ui.component.DateTimeCard
 import com.recallingmemories.ui.component.EmojiPickerBottomSheet
+import com.recallingmemories.ui.component.MarkdownVisualTransformation
 import com.recallingmemories.ui.component.MoodSlider
 import com.recallingmemories.ui.component.WeatherSelector
 import com.recallingmemories.ui.component.PermissionHandler
@@ -163,6 +172,8 @@ fun RecordScreen(
     val currentDraftId by viewModel.currentDraftId
     val isLocationLoading by viewModel.isLocationLoading
     val isSaving by viewModel.isSaving
+    val weatherSource = viewModel.weatherSource.value
+    val isWeatherLoading = viewModel.isWeatherLoading.value
     val isAudioRecording by viewModel.isAudioRecording
     val audioElapsedMs by viewModel.audioElapsedMs
 
@@ -213,6 +224,22 @@ fun RecordScreen(
         val replaced = current.text.replaceRange(start, end, insert)
         val cursor = (start + insert.length).coerceAtMost(replaced.length)
         val limited = limitTextFieldValue(TextFieldValue(replaced, TextRange(cursor)))
+        textFieldValue = limited
+        viewModel.updateDraft(limited.text)
+    }
+
+    /** B / I 按钮：已选文字时成对包裹或取消，光标收起时插入空标记对并高亮按钮，不再裸插星号。 */
+    fun applyInlineFormat(style: MarkdownFormat.InlineStyle) {
+        val current = textFieldValue
+        val result = MarkdownFormat.toggleInline(
+            raw = current.text,
+            selectionStart = current.selection.min,
+            selectionEnd = current.selection.max,
+            style = style
+        )
+        val limited = limitTextFieldValue(
+            TextFieldValue(result.text, TextRange(result.selectionStart, result.selectionEnd))
+        )
         textFieldValue = limited
         viewModel.updateDraft(limited.text)
     }
@@ -439,6 +466,19 @@ fun RecordScreen(
 
     val canSave = draftText.isNotBlank() || attachments.isNotEmpty()
     val charCount = draftText.codePointCount(0, draftText.length)
+    val parsedDraftText = remember(textFieldValue.text) { MarkdownFormat.parse(textFieldValue.text) }
+    val isBoldActive = MarkdownFormat.isStyleActive(
+        parsedDraftText,
+        textFieldValue.selection.start,
+        textFieldValue.selection.end,
+        MarkdownFormat.InlineStyle.BOLD
+    )
+    val isItalicActive = MarkdownFormat.isStyleActive(
+        parsedDraftText,
+        textFieldValue.selection.start,
+        textFieldValue.selection.end,
+        MarkdownFormat.InlineStyle.ITALIC
+    )
     val anchorName = spacetimeAnchor?.locationName
     val anchorCoordinate = spacetimeAnchor?.coordinate
     val locationHint = when {
@@ -466,6 +506,33 @@ fun RecordScreen(
             Toast.makeText(context, "未获得定位权限，可改用地图选点或输入地点名称", Toast.LENGTH_SHORT).show()
         }
     )
+
+    fun runAutoWeather() {
+        viewModel.requestAutoWeather { ok ->
+            if (!ok) {
+                Toast.makeText(context, "未能获取本机天气，可稍后重试或手动选择", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val weatherPermissionLauncher = rememberLocationPermissionLauncher(
+        onGranted = { runAutoWeather() },
+        onDenied = {
+            Toast.makeText(context, "未获得定位权限，可手动选择天气", Toast.LENGTH_SHORT).show()
+        }
+    )
+
+    fun requestAutoWeather() {
+        if (!PrivacyConsentManager.isAccepted(context)) {
+            Toast.makeText(context, "请先同意隐私说明并开启定位，或直接手动选择天气", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (context.hasAnyLocationPermission()) {
+            runAutoWeather()
+        } else {
+            weatherPermissionLauncher.launch(LOCATION_PERMISSIONS)
+        }
+    }
 
     fun requestCurrentLocationFromSheet() {
         if (!PrivacyConsentManager.isAccepted(context)) {
@@ -598,16 +665,14 @@ fun RecordScreen(
 
             Spacer(modifier = Modifier.height(22.dp))
 
-            // 此刻 - 文本输入区
+            // 此刻 - 文本输入区（一张纸面卡片 + 发丝线，去掉斜体占位符与彩色底）
             SectionLabel(title = "此刻")
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
-                        shape = RoundedCornerShape(AppRadius.largeCard)
-                    )
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(AppRadius.card),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 OutlinedTextField(
                     value = textFieldValue,
@@ -618,15 +683,16 @@ fun RecordScreen(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 140.dp),
+                        .heightIn(min = 148.dp),
                     placeholder = {
                         Text(
-                            text = if (isRecording) "聆听中…" else "记录此刻的想法...",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
+                            text = if (isRecording) "聆听中…" else "此刻在想什么",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            style = MaterialTheme.typography.bodyLarge
                         )
                     },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 28.sp),
+                    visualTransformation = MarkdownVisualTransformation,
                     colors = OutlinedTextFieldDefaults.colors(
                         unfocusedBorderColor = Color.Transparent,
                         focusedBorderColor = Color.Transparent,
@@ -644,79 +710,104 @@ fun RecordScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 8.dp),
+                    .padding(horizontal = 2.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "$charCount / 500",
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.labelSmall,
                     color = if (charCount > 450) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    else MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    listOf(
-                        Triple("B", "**", "加粗"),
-                        Triple("I", "*", "斜体"),
-                        Triple("•", "\n- ", "插入列表")
-                    ).forEach { (tool, marker, label) ->
-                        Surface(
-                            onClick = { insertAtCursor(marker) },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .semantics { contentDescription = label },
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color.Transparent
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = tool,
-                                    fontSize = 14.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                )
-                            }
-                        }
-                    }
-                    Surface(
-                        onClick = { showEmojiPicker = true },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .semantics { contentDescription = "插入表情" },
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color.Transparent
+                Row {
+                    IconButton(
+                        onClick = { applyInlineFormat(MarkdownFormat.InlineStyle.BOLD) },
+                        modifier = Modifier.size(44.dp)
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = "😀",
-                                fontSize = 14.sp
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Outlined.FormatBold,
+                            contentDescription = if (isBoldActive) "取消加粗" else "加粗",
+                            tint = if (isBoldActive) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { applyInlineFormat(MarkdownFormat.InlineStyle.ITALIC) },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FormatItalic,
+                            contentDescription = if (isItalicActive) "取消斜体" else "斜体",
+                            tint = if (isItalicActive) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { insertAtCursor("\n- ") },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FormatListBulleted,
+                            contentDescription = "插入列表",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { showEmojiPicker = true },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.EmojiEmotions,
+                            contentDescription = "插入表情",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }
 
             // 标签区
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(18.dp))
             SectionLabel(title = "标签")
 
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 tags.forEach { tag ->
                     Surface(
                         onClick = { viewModel.removeTag(tag) },
                         shape = RoundedCornerShape(AppRadius.chip),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                        contentColor = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                     ) {
-                        Text(
-                            text = tag,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+                        Row(
+                            modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = tag,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "移除标签 $tag",
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     }
                 }
 
@@ -726,22 +817,31 @@ fun RecordScreen(
                         onClick = { viewModel.addTag(tag) },
                         shape = RoundedCornerShape(AppRadius.chip),
                         color = if (isPinned) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                            MaterialTheme.colorScheme.surfaceVariant
                         } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            Color.Transparent
                         },
-                        contentColor = if (isPinned) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        border = if (isPinned) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
-                        Text(
-                            text = if (isPinned) "★ $tag" else tag,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (isPinned) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Star,
+                                    contentDescription = "已置顶",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                            }
+                            Text(
+                                text = tag,
+                                fontSize = 13.sp
+                            )
+                        }
                     }
                 }
 
@@ -749,48 +849,64 @@ fun RecordScreen(
                     onClick = { showAddTagSheet = true },
                     shape = RoundedCornerShape(AppRadius.chip),
                     color = Color.Transparent,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "+ 添加标签",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
+                            text = "添加标签",
+                            fontSize = 13.sp
                         )
                     }
                 }
             }
 
             // 心情
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(18.dp))
             SectionLabel(title = "心情")
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 viewModel.moodOptions.forEach { mood ->
                     val selected = selectedMood == mood
                     Surface(
                         onClick = { viewModel.toggleMood(mood) },
                         shape = RoundedCornerShape(AppRadius.chip),
-                        border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            }
+                        ),
                         color = if (selected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                            MaterialTheme.colorScheme.primaryContainer
                         } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            Color.Transparent
                         },
-                        contentColor = if (selected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
+                        contentColor = if (selected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                     ) {
                         Text(
                             text = mood,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                             fontSize = 13.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal
                         )
                     }
                 }
@@ -803,96 +919,127 @@ fun RecordScreen(
                 onMoodChanged = { viewModel.updateMoodScore(it) }
             )
 
-            // 天气（可选，点选一次即可记录当时天气，再点取消）
-            Spacer(modifier = Modifier.height(22.dp))
-            SectionLabel(title = "天气")
-            Spacer(modifier = Modifier.height(8.dp))
+            // 天气：进入记录页按本机定位自动获取，点选标签可随时手改，也可点「自动获取」重新拉取
+            Spacer(modifier = Modifier.height(18.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "天气",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    when {
+                        isWeatherLoading -> {
+                            Text(
+                                text = "正在获取本机天气…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        else -> {
+                            val statusText = when {
+                                weatherSource == WeatherSource.AUTO -> "已按定位获取"
+                                weatherSource == WeatherSource.MANUAL -> "已手动选择"
+                                else -> null
+                            }
+                            if (statusText != null) {
+                                Text(
+                                    text = statusText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.width(2.dp))
+                            }
+                            TextButton(
+                                onClick = { requestAutoWeather() },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.height(28.dp)
+                            ) {
+                                Text(
+                                    text = if (weatherSource == WeatherSource.AUTO) "刷新" else "自动获取",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             WeatherSelector(
                 selectedCode = spacetimeAnchor?.weatherIcon,
                 onToggle = { viewModel.toggleWeather(it) }
             )
 
             // 附件选项
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(18.dp))
             SectionLabel(title = "附件")
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AttachmentOptionCard(
-                        icon = Icons.Default.CameraAlt,
+                        icon = Icons.Outlined.CameraAlt,
                         title = "拍照",
                         hint = "直接拍一张",
-                        iconBackgroundColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                        iconTint = MaterialTheme.colorScheme.primary,
                         onClick = { launchCamera() },
                         modifier = Modifier.weight(1f)
                     )
                     AttachmentOptionCard(
-                        icon = Icons.Default.AddPhotoAlternate,
+                        icon = Icons.Outlined.AddPhotoAlternate,
                         title = "照片",
                         hint = "相册多选",
-                        iconBackgroundColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f),
-                        iconTint = MaterialTheme.colorScheme.tertiary,
                         onClick = { photoPickerLauncher.launch("image/*") },
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AttachmentOptionCard(
-                        icon = Icons.Default.LocationOn,
+                        icon = Icons.Outlined.LocationOn,
                         title = "位置",
                         hint = locationHint,
-                        iconBackgroundColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f),
-                        iconTint = MaterialTheme.colorScheme.secondary,
                         onClick = { showLocationSheet = true },
                         modifier = Modifier.weight(1f)
                     )
                     AttachmentOptionCard(
-                        icon = Icons.Default.GraphicEq,
+                        icon = Icons.Outlined.GraphicEq,
                         title = "录音",
                         hint = "保存语音附件",
-                        iconBackgroundColor = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
-                        iconTint = MaterialTheme.colorScheme.error,
                         onClick = { pendingRecordAction = true },
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AttachmentOptionCard(
-                        icon = Icons.Default.Mic,
+                        icon = Icons.Outlined.Mic,
                         title = "语音",
                         hint = "说出感受转文字",
-                        iconBackgroundColor = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
-                        iconTint = MaterialTheme.colorScheme.error,
                         onClick = { pendingAudioAction = true },
                         modifier = Modifier.weight(1f)
                     )
                     AttachmentOptionCard(
-                        icon = Icons.Default.Person,
+                        icon = Icons.Outlined.Person,
                         title = "人物",
                         hint = if (selectedPeople.isEmpty()) "和谁一起" else "${selectedPeople.size}人同行",
-                        iconBackgroundColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                        iconTint = MaterialTheme.colorScheme.primary,
                         onClick = { showPeoplePicker = true },
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AttachmentOptionCard(
-                        icon = Icons.Default.Videocam,
+                        icon = Icons.Outlined.Videocam,
                         title = "录像",
                         hint = "最长 60 秒",
-                        iconBackgroundColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                        iconTint = MaterialTheme.colorScheme.primary,
                         onClick = { launchVideoRecorder() },
                         modifier = Modifier.weight(1f)
                     )
                     AttachmentOptionCard(
-                        icon = Icons.Default.VideoLibrary,
+                        icon = Icons.Outlined.VideoLibrary,
                         title = "视频",
                         hint = "相册选择",
-                        iconBackgroundColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f),
-                        iconTint = MaterialTheme.colorScheme.tertiary,
                         onClick = { videoPickerLauncher.launch("video/*") },
                         modifier = Modifier.weight(1f)
                     )
@@ -911,11 +1058,11 @@ fun RecordScreen(
                         Surface(
                             onClick = { viewModel.removePerson(person) },
                             shape = RoundedCornerShape(AppRadius.chip),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                            contentColor = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(start = 10.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 AvatarView(name = person.name, modifier = Modifier.size(20.dp))
@@ -924,6 +1071,12 @@ fun RecordScreen(
                                     text = person.name,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "移除 ${person.name}",
+                                    modifier = Modifier.size(14.dp)
                                 )
                             }
                         }
@@ -983,7 +1136,7 @@ fun RecordScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 52.dp),
-                shape = RoundedCornerShape(AppRadius.card),
+                shape = RoundedCornerShape(AppRadius.chip),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary
@@ -999,14 +1152,13 @@ fun RecordScreen(
                     Text(
                         text = "保存中…",
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.Medium
                     )
                 } else {
                     Text(
                         text = "保存此刻",
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 2.sp
+                        fontWeight = FontWeight.Medium
                     )
                 }
             }
@@ -1334,7 +1486,7 @@ private fun SpeechListeningDialog(
         onDismissRequest = onCancel,
         icon = {
             Icon(
-                imageVector = Icons.Default.Mic,
+                imageVector = Icons.Outlined.Mic,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary
             )
@@ -1373,11 +1525,9 @@ private fun SpeechListeningDialog(
 private fun SectionLabel(title: String) {
     Text(
         text = title,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold,
+        style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        letterSpacing = 3.sp,
-        modifier = Modifier.padding(bottom = 12.dp)
+        modifier = Modifier.padding(bottom = 8.dp)
     )
 }
 

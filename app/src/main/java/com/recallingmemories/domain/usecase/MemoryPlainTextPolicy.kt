@@ -29,7 +29,7 @@ object MemoryPlainTextPolicy {
             .distinct()
         if (tags.isNotEmpty()) lines += tags.joinToString(" ") { "#$it" }
 
-        val body = memory.text.trim()
+        val body = MarkdownFormat.plainText(memory.text).trim()
         if (body.isNotEmpty()) {
             lines += ""
             lines += body

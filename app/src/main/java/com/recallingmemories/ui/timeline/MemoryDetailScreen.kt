@@ -98,6 +98,8 @@ import com.recallingmemories.ui.component.PermissionHandler
 import com.recallingmemories.ui.component.PermissionType
 import com.recallingmemories.ui.component.ThumbnailGrid
 import com.recallingmemories.ui.component.VideoThumbnail
+import com.recallingmemories.ui.component.MarkdownVisualTransformation
+import com.recallingmemories.ui.component.rememberMarkdownText
 import com.recallingmemories.ui.component.WeatherSelector
 import com.recallingmemories.ui.location.MapPickerDialog
 import com.recallingmemories.ui.location.formatCoordinates
@@ -697,7 +699,8 @@ private fun EditContent(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 140.dp),
-        placeholder = { Text("记录此刻的想法...") }
+        placeholder = { Text("记录此刻的想法...") },
+        visualTransformation = MarkdownVisualTransformation
     )
 
     Spacer(modifier = Modifier.height(20.dp))
@@ -1057,7 +1060,7 @@ private fun ReadContent(
     if (mem.text.isNotEmpty()) {
         Spacer(modifier = Modifier.height(20.dp))
         Text(
-            text = mem.text,
+            text = rememberMarkdownText(mem.text),
             style = MaterialTheme.typography.titleLarge,
             lineHeight = MaterialTheme.typography.titleLarge.lineHeight
         )

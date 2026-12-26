@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.recallingmemories.domain.usecase.MarkdownFormat
 import com.recallingmemories.service.DraftService
 import com.recallingmemories.ui.theme.AppRadius
 import java.text.SimpleDateFormat
@@ -47,7 +48,7 @@ import java.util.Locale
 
 internal fun draftPreviewText(draft: DraftService.DraftRecord): String {
     val state = draft.state
-    val compactText = state.text.trim().replace(Regex("\\s+"), " ")
+    val compactText = MarkdownFormat.plainText(state.text).trim().replace(Regex("\\s+"), " ")
     if (compactText.isNotEmpty()) return compactText
     return when {
         state.attachments.isNotEmpty() -> "（仅附件草稿）"

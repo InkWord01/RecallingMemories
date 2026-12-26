@@ -1,160 +1,56 @@
 package com.recallingmemories.ui.component
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
-import com.recallingmemories.ui.theme.NightGoldInfo
 
+/**
+ * 足迹页空状态插画：一条虚线墨迹串起几个足迹点，终点是强调色圆点（时间刻度签名元素的延伸）。
+ * 静态绘制，不做呼吸/漂浮循环动画。
+ */
 @Composable
 fun AnimatedMapIllustration(
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "map")
+    val trailColor = MaterialTheme.colorScheme.outline
+    val accent = MaterialTheme.colorScheme.primary
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
-    val ringScale by infiniteTransition.animateFloat(
-        initialValue = 0.8f,
-        targetValue = 1.2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(4000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "ringScale"
-    )
-
-    val pinOffset by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = -6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(3000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pinOffset"
-    )
-
-    val dotAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.3f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(3000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "dotAlpha"
-    )
-
-    Box(
-        modifier = modifier.size(220.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        // Background glow
-        Box(
-            modifier = Modifier
-                .size(180.dp)
-                .scale(ringScale)
-                .alpha(0.5f)
-                .clip(CircleShape)
-                .background(NightGoldInfo.copy(alpha = 0.08f))
-        )
-
-        // Concentric rings
-        listOf(80, 130, 180, 220).forEachIndexed { index, size ->
-            Box(
-                modifier = Modifier
-                    .size(size.dp)
-                    .scale(ringScale)
-                    .alpha(0.3f + index * 0.1f)
-                    .clip(CircleShape)
-                    .background(NightGoldInfo.copy(alpha = 0.04f))
-            )
+    Canvas(modifier = modifier.size(width = 220.dp, height = 96.dp)) {
+        val w = size.width
+        val h = size.height
+        val path = Path().apply {
+            moveTo(w * 0.06f, h * 0.76f)
+            cubicTo(w * 0.24f, h * 0.14f, w * 0.44f, h * 0.92f, w * 0.60f, h * 0.46f)
+            cubicTo(w * 0.70f, h * 0.18f, w * 0.82f, h * 0.44f, w * 0.94f, h * 0.24f)
         }
-
-        // Scattered dots
-        Box(
-            modifier = Modifier
-                .offset(x = (-55).dp, y = (-33).dp)
-                .size(4.dp)
-                .alpha(dotAlpha)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))
-        )
-        Box(
-            modifier = Modifier
-                .offset(x = 48.dp, y = 18.dp)
-                .size(3.dp)
-                .alpha(dotAlpha)
-                .clip(CircleShape)
-                .background(NightGoldInfo.copy(alpha = 0.12f))
-        )
-        Box(
-            modifier = Modifier
-                .offset(x = (-20).dp, y = 50.dp)
-                .size(5.dp)
-                .alpha(dotAlpha)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f))
-        )
-        Box(
-            modifier = Modifier
-                .offset(x = 30.dp, y = (-40).dp)
-                .size(3.dp)
-                .alpha(dotAlpha)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))
-        )
-        Box(
-            modifier = Modifier
-                .offset(x = 38.dp, y = 55.dp)
-                .size(4.dp)
-                .alpha(dotAlpha)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f))
-        )
-
-        // Center icon
-        Box(
-            modifier = Modifier
-                .offset(y = pinOffset.dp)
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .alpha(0.9f),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.LocationOn,
-                contentDescription = null,
-                tint = NightGoldInfo,
-                modifier = Modifier.size(20.dp)
+        drawPath(
+            path = path,
+            color = trailColor,
+            style = Stroke(
+                width = 1.5.dp.toPx(),
+                cap = StrokeCap.Round,
+                pathEffect = PathEffect.dashPathEffect(
+                    floatArrayOf(5.dp.toPx(), 5.dp.toPx()),
+                    0f
+                )
             )
-        }
-
-        // Shadow
-        Box(
-            modifier = Modifier
-                .offset(y = (pinOffset + 30).dp)
-                .size(24.dp)
-                .alpha(0.5f)
-                .clip(CircleShape)
-                .background(NightGoldInfo.copy(alpha = 0.1f))
         )
+        drawCircle(color = muted, radius = 3.dp.toPx(), center = Offset(w * 0.06f, h * 0.76f))
+        drawCircle(color = muted, radius = 3.dp.toPx(), center = Offset(w * 0.60f, h * 0.46f))
+        drawCircle(
+            color = accent.copy(alpha = 0.18f),
+            radius = 9.dp.toPx(),
+            center = Offset(w * 0.94f, h * 0.24f)
+        )
+        drawCircle(color = accent, radius = 4.dp.toPx(), center = Offset(w * 0.94f, h * 0.24f))
     }
 }

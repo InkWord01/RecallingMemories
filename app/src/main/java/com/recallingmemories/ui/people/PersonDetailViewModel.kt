@@ -76,6 +76,7 @@ class PersonDetailViewModel @Inject constructor(
                 personRepository.update(
                     current.copy(
                         name = form.name.trim(),
+                        phone = form.phone?.trim()?.takeIf { it.isNotBlank() },
                         avatarPath = resolvedAvatar,
                         relationship = form.relationship?.trim()?.takeIf { it.isNotBlank() },
                         birthday = form.birthday?.takeIf { it.isNotBlank() },

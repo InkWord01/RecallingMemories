@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.Flow
 data class PersonWithMemoryCount(
     val id: String,
     val name: String,
+    val phone: String?,
     val contactIdentifier: String?,
     val avatarPath: String?,
     val relationship: String?,
@@ -27,7 +28,7 @@ interface PersonDao {
     fun observeById(id: String): Flow<PersonEntity?>
 
     @Query("""
-        SELECT p.id, p.name, p.contactIdentifier, p.avatarPath, p.relationship, p.birthday, p.note,
+        SELECT p.id, p.name, p.phone, p.contactIdentifier, p.avatarPath, p.relationship, p.birthday, p.note,
                COUNT(mpr.memoryId) as memoryCount,
                MAX(m.createdAt) as latestMemoryAt
         FROM persons p

@@ -3,15 +3,16 @@ package com.recallingmemories.ui.timeline
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -21,10 +22,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,8 +33,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +49,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -60,6 +60,23 @@ import com.recallingmemories.ui.theme.AppRadius
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
+
+/**
+ * 纸面卡片：surface 底 + 发丝线描边，不用 elevation。
+ */
+@Composable
+private fun PaperCard(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(AppRadius.card),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        content = content
+    )
+}
 
 /**
  * 时光页月历热力：用圆点大小与格子底色深浅表示当天记录数量，点击有记录的日期筛选时间线。
@@ -81,15 +98,8 @@ fun MonthCalendarCard(
     val today = LocalDate.now()
     val activeDays = dayCounts.count { it.value > 0 }
 
-    ElevatedCard(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(AppRadius.card),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
-        ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp)
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+    PaperCard(modifier = modifier) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -97,8 +107,8 @@ fun MonthCalendarCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "日历热力",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
@@ -108,18 +118,19 @@ fun MonthCalendarCard(
                             "本月还没有记录"
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp)
                     )
                 }
                 if (onReportClick != null) {
                     TextButton(
                         onClick = onReportClick,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        modifier = Modifier.heightIn(min = 44.dp)
                     ) {
                         Text(
                             text = "报告",
-                            fontSize = 12.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Medium
                         )
                     }
@@ -128,7 +139,7 @@ fun MonthCalendarCard(
             }
 
             if (expanded) {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {
                     listOf("一", "二", "三", "四", "五", "六", "日").forEach { label ->
                         Text(
@@ -140,7 +151,7 @@ fun MonthCalendarCard(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 val totalCells = ((leading + daysInMonth + 6) / 7) * 7
                 for (rowStart in 0 until totalCells step 7) {
@@ -176,7 +187,7 @@ fun MonthCalendarCard(
                 }
 
                 if (selectedDay != null) {
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = "已筛选 ${month}月${selectedDay}日，下方时间线仅显示当天记录；再次点击该日期可取消。",
                         style = MaterialTheme.typography.labelSmall,
@@ -200,20 +211,21 @@ private fun CalendarDayCell(
     val primary = MaterialTheme.colorScheme.primary
     val hasRecord = count > 0
     val containerColor = when {
-        selected -> primary.copy(alpha = 0.24f)
-        count >= 4 -> primary.copy(alpha = 0.18f)
-        count == 3 -> primary.copy(alpha = 0.14f)
-        count == 2 -> primary.copy(alpha = 0.09f)
-        count == 1 -> primary.copy(alpha = 0.05f)
+        selected -> MaterialTheme.colorScheme.primaryContainer
+        count >= 4 -> primary.copy(alpha = 0.26f)
+        count == 3 -> primary.copy(alpha = 0.19f)
+        count == 2 -> primary.copy(alpha = 0.12f)
+        count == 1 -> primary.copy(alpha = 0.06f)
         else -> Color.Transparent
     }
     val border = when {
-        selected -> BorderStroke(1.5.dp, primary)
-        isToday -> BorderStroke(1.dp, primary.copy(alpha = 0.45f))
+        selected -> BorderStroke(1.dp, primary)
+        isToday -> BorderStroke(1.dp, primary.copy(alpha = 0.5f))
         else -> null
     }
     val textColor = when {
-        selected || isToday -> primary
+        selected -> MaterialTheme.colorScheme.onPrimaryContainer
+        isToday -> primary
         hasRecord -> MaterialTheme.colorScheme.onSurface
         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
     }
@@ -232,7 +244,7 @@ private fun CalendarDayCell(
         modifier = Modifier
             .fillMaxWidth()
             .semantics { contentDescription = dayDescription },
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(8.dp),
         color = containerColor,
         border = border
     ) {
@@ -247,7 +259,7 @@ private fun CalendarDayCell(
             Text(
                 text = "$day",
                 fontSize = 13.sp,
-                fontWeight = if (selected || isToday || count >= 2) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (selected || isToday || count >= 2) FontWeight.Medium else FontWeight.Normal,
                 color = textColor
             )
             Spacer(modifier = Modifier.height(2.dp))
@@ -256,7 +268,9 @@ private fun CalendarDayCell(
                     modifier = Modifier
                         .size(dotSize)
                         .clip(CircleShape)
-                        .background(primary.copy(alpha = if (selected) 1f else 0.72f))
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.onPrimaryContainer else primary.copy(alpha = 0.72f)
+                        )
                 )
             } else {
                 Spacer(modifier = Modifier.size(4.dp))
@@ -279,15 +293,8 @@ fun MoodTrendCard(
     var weekMode by rememberSaveable { mutableStateOf(false) }
     val series = if (weekMode) weekSeries else monthSeries
 
-    ElevatedCard(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(AppRadius.card),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
-        ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp)
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+    PaperCard(modifier = modifier) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -295,40 +302,42 @@ fun MoodTrendCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "情绪趋势",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     series.averageScore?.let { average ->
                         Text(
                             text = "${if (weekMode) "按周" else "按月"}均值 $average · ${series.totalCount} 条带心情记录",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 2.dp)
                         )
                     } ?: Text(
                         text = "记录时选择心情，就能看到情绪变化",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp)
                     )
                 }
                 CollapseButton(expanded = expanded, onToggle = { expanded = !expanded })
             }
 
             if (expanded) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RangeChip(
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    RangeTab(
                         text = "按月",
                         selected = !weekMode,
                         onClick = { weekMode = false }
                     )
-                    RangeChip(
+                    RangeTab(
                         text = "按周",
                         selected = weekMode,
                         onClick = { weekMode = true }
                     )
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 if (series.points.isEmpty()) {
                     Box(
@@ -361,7 +370,7 @@ fun MoodTrendCard(
                             for (slot in 0 until series.axisCount) {
                                 Text(
                                     text = "第${slot + 1}周",
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -375,7 +384,7 @@ fun MoodTrendCard(
                             listOf("1日", "${(days + 1) / 2}日", "${days}日").forEach { label ->
                                 Text(
                                     text = label,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -385,7 +394,7 @@ fun MoodTrendCard(
                     Text(
                         text = "点击${if (weekMode) "柱条" else "圆点"}查看对应记录（按${if (weekMode) "周" else "日"}均值）",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -401,8 +410,8 @@ private fun MoodTrendChart(
     onPointClick: (MoodTrendPoint) -> Unit
 ) {
     val primary = MaterialTheme.colorScheme.primary
-    val gridColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.16f)
-    val baselineColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.30f)
+    val gridColor = MaterialTheme.colorScheme.outlineVariant
+    val baselineColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
 
     val chartDescription = if (barMode) {
         "情绪趋势柱状图，按周汇总，共 ${points.size} 个数据点"
@@ -466,10 +475,10 @@ private fun MoodTrendChart(
                 val barHeight = (plotHeight * (point.score.coerceIn(0, 100) / 100f))
                     .coerceAtLeast(3.dp.toPx())
                 drawRoundRect(
-                    color = primary.copy(alpha = 0.72f),
+                    color = primary.copy(alpha = 0.78f),
                     topLeft = Offset(centerX - barWidth / 2f, baseY - barHeight),
                     size = Size(barWidth, barHeight),
-                    cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                    cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
                 )
             }
         } else {
@@ -488,7 +497,7 @@ private fun MoodTrendChart(
                     path = path,
                     color = primary,
                     style = Stroke(
-                        width = 2.5.dp.toPx(),
+                        width = 2.dp.toPx(),
                         cap = StrokeCap.Round,
                         join = StrokeJoin.Round
                     )
@@ -496,13 +505,13 @@ private fun MoodTrendChart(
             }
             coords.forEach { center ->
                 drawCircle(
-                    color = primary.copy(alpha = 0.22f),
+                    color = primary.copy(alpha = 0.18f),
                     radius = 6.dp.toPx(),
                     center = center
                 )
                 drawCircle(
                     color = primary,
-                    radius = 3.2.dp.toPx(),
+                    radius = 3.dp.toPx(),
                     center = center
                 )
             }
@@ -529,9 +538,9 @@ fun ActivityHeatmapCard(
     val heatColors = remember(primary) {
         listOf(
             primary.copy(alpha = 0.10f),
-            primary.copy(alpha = 0.28f),
-            primary.copy(alpha = 0.48f),
-            primary.copy(alpha = 0.70f),
+            primary.copy(alpha = 0.26f),
+            primary.copy(alpha = 0.45f),
+            primary.copy(alpha = 0.68f),
             primary.copy(alpha = 0.92f)
         )
     }
@@ -540,15 +549,8 @@ fun ActivityHeatmapCard(
     val cellGap = 3.dp
     val weekWidth = cellSize + cellGap
 
-    ElevatedCard(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(AppRadius.card),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
-        ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp)
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+    PaperCard(modifier = modifier) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -556,34 +558,43 @@ fun ActivityHeatmapCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "活跃统计",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = "${year} 年 · ${yearActiveDays} 天有记录 / 共 ${yearTotal} 条",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp)
                     )
                 }
                 CollapseButton(expanded = expanded, onToggle = { expanded = !expanded })
             }
 
             if (expanded) {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    StreakBox(
+                    StreakColumn(
                         label = "当前连续",
                         days = currentStreak,
                         modifier = Modifier.weight(1f)
                     )
-                    StreakBox(
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(36.dp)
+                            .background(MaterialTheme.colorScheme.outlineVariant)
+                    )
+                    StreakColumn(
                         label = "最长连续",
                         days = longestStreak,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 16.dp)
                     )
                 }
 
@@ -600,7 +611,7 @@ fun ActivityHeatmapCard(
                                 if (monthStart != null) {
                                     Text(
                                         text = "${monthStart.monthValue}月",
-                                        fontSize = 9.sp,
+                                        fontSize = 10.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         softWrap = false
@@ -631,7 +642,7 @@ fun ActivityHeatmapCard(
                                     Box(
                                         modifier = Modifier
                                             .size(cellSize)
-                                            .clip(RoundedCornerShape(3.dp))
+                                            .clip(RoundedCornerShape(2.dp))
                                             .background(color)
                                     )
                                 }
@@ -642,7 +653,7 @@ fun ActivityHeatmapCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = "少",
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -658,7 +669,7 @@ fun ActivityHeatmapCard(
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "多 · 可左右滑动查看全年",
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -669,57 +680,69 @@ fun ActivityHeatmapCard(
 }
 
 @Composable
-private fun StreakBox(
+private fun StreakColumn(
     label: String,
     days: Int,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+    Column(modifier = modifier) {
+        Row(verticalAlignment = Alignment.Bottom) {
             Text(
-                text = "$days 天",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
+                text = "$days",
+                fontFamily = FontFamily.Serif,
+                fontSize = 24.sp,
+                lineHeight = 28.sp,
+                fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.primary
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
-                text = label,
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = "天",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 3.dp)
             )
         }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
 @Composable
-private fun RangeChip(
+private fun RangeTab(
     text: String,
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    val primary = MaterialTheme.colorScheme.primary
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(AppRadius.chip),
-        color = if (selected) primary.copy(alpha = 0.18f) else Color.Transparent,
-        contentColor = if (selected) primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        border = BorderStroke(1.dp, if (selected) primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f))
+    Column(
+        modifier = Modifier
+            .heightIn(min = 40.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
             text = text,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            color = if (selected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.padding(top = 8.dp, bottom = 6.dp)
+        )
+        Box(
+            modifier = Modifier
+                .width(20.dp)
+                .height(2.dp)
+                .background(
+                    if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+                )
         )
     }
 }
@@ -729,29 +752,25 @@ private fun CollapseButton(
     expanded: Boolean,
     onToggle: () -> Unit
 ) {
-    Surface(
-        onClick = onToggle,
-        shape = RoundedCornerShape(AppRadius.chip),
-        color = Color.Transparent
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(AppRadius.chip))
+            .clickable(onClick = onToggle)
+            .heightIn(min = 40.dp)
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (expanded) "收起" else "展开",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Icon(
-                imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                contentDescription = if (expanded) "收起" else "展开",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
-            )
-        }
+        Text(
+            text = if (expanded) "收起" else "展开",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Icon(
+            imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+            contentDescription = if (expanded) "收起" else "展开",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 

@@ -1,18 +1,16 @@
 package com.recallingmemories.ui.component
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -21,10 +19,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.recallingmemories.ui.theme.AppIconSize
 import com.recallingmemories.ui.theme.AppRadius
 import com.recallingmemories.ui.theme.AppSpacing
+import androidx.compose.foundation.shape.RoundedCornerShape
 
+/**
+ * 空状态：一个安静的线稿图标 + 衬线标题 + 说明文字 + 一个主操作。
+ * 去掉了原先的彩色图标底框，留白即纸面。
+ */
 @Composable
 fun EmptyStateView(
     icon: ImageVector,
@@ -40,30 +42,18 @@ fun EmptyStateView(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(AppSpacing.xxl),
+            .padding(horizontal = AppSpacing.xl, vertical = AppSpacing.xxl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Surface(
-            shape = RoundedCornerShape(AppRadius.largeCard),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-            contentColor = MaterialTheme.colorScheme.primary
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(AppIconSize.xl + AppSpacing.xxl)
-                    .padding(AppSpacing.lg),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(AppIconSize.xl)
-                )
-            }
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            modifier = Modifier.size(36.dp)
+        )
 
-        Spacer(modifier = Modifier.height(AppSpacing.xl))
+        Spacer(modifier = Modifier.height(AppSpacing.lg))
 
         Text(
             text = title,
@@ -84,13 +74,17 @@ fun EmptyStateView(
         if (primaryActionLabel != null && onPrimaryAction != null) {
             Spacer(modifier = Modifier.height(AppSpacing.xl))
 
-            Button(onClick = onPrimaryAction) {
+            Button(
+                onClick = onPrimaryAction,
+                shape = RoundedCornerShape(AppRadius.chip),
+                contentPadding = PaddingValues(horizontal = AppSpacing.xl, vertical = AppSpacing.md)
+            ) {
                 Text(primaryActionLabel)
             }
         }
 
         if (secondaryActionLabel != null && onSecondaryAction != null) {
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(AppSpacing.xs))
 
             TextButton(onClick = onSecondaryAction) {
                 Text(secondaryActionLabel)
@@ -103,7 +97,7 @@ fun EmptyStateView(
             Text(
                 text = secondaryHint,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
         }

@@ -1,7 +1,6 @@
 package com.recallingmemories.ui.component
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,13 +9,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,8 +34,8 @@ import androidx.compose.ui.unit.sp
 import com.recallingmemories.ui.navigation.Tab
 
 /**
- * 底部悬浮式导航栏：4 个 Tab 等宽居中对齐，选中项用整块浅色胶囊包裹图标与文字，
- * 避免「胶囊只包住图标、文字悬空」造成视觉错位；整体悬浮在底部安全区上方。
+ * 底部导航：贴合页面底部的纸面栏，顶部一条发丝线分隔，不使用悬浮胶囊与阴影。
+ * 选中项用强调色 + 顶部短墨线标记，未选中项为次级墨色。
  */
 @Composable
 fun BottomNavBar(
@@ -44,30 +44,21 @@ fun BottomNavBar(
     onTabSelected: (Tab) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 64.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp,
-            shadowElevation = 8.dp,
-            border = BorderStroke(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant
             )
-        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(6.dp),
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 tabs.forEach { tab ->
@@ -80,42 +71,45 @@ fun BottomNavBar(
                         },
                         label = "tabColor"
                     )
-                    val containerColor by animateColorAsState(
-                        targetValue = if (isSelected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            Color.Transparent
-                        },
-                        label = "tabContainer"
-                    )
 
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 52.dp)
-                            .clip(RoundedCornerShape(19.dp))
-                            .background(containerColor)
+                            .clip(RoundedCornerShape(8.dp))
                             .selectable(
                                 selected = isSelected,
                                 role = Role.Tab,
                                 onClick = { onTabSelected(tab) }
                             )
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
+                            .padding(top = 8.dp, bottom = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .width(18.dp)
+                                .height(2.dp)
+                                .background(
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                    shape = RoundedCornerShape(1.dp)
+                                )
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
                         Icon(
                             imageVector = tab.icon,
                             contentDescription = null,
-                            modifier = Modifier.size(21.dp),
+                            modifier = Modifier.size(22.dp),
                             tint = contentColor
                         )
-                        Spacer(modifier = Modifier.height(3.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = tab.label,
                             fontSize = 11.sp,
-                            lineHeight = 13.sp,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            lineHeight = 14.sp,
+                            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
                             color = contentColor,
                             maxLines = 1,
                             softWrap = false

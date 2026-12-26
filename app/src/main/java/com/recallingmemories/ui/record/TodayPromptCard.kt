@@ -1,7 +1,10 @@
 package com.recallingmemories.ui.record
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -11,11 +14,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -27,6 +34,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,8 +49,8 @@ import com.recallingmemories.ui.theme.AppRadius
 /**
  * 记录页「今日一问」卡片：
  * - 每天轮换一个问题，默认展开，可收起为单行，避免长期占用输入空间；
- * - 「回答这个问题」把问题插入输入框；「用模板」展开 4 套主题模板，一键写入引导结构；
- * - 不使用模板时只占一张小卡片，不阻塞输入。
+ * - 「写一写」把问题插入输入框；「用模板」展开 4 套主题模板，一键写入引导结构；
+ * - 去掉蓝描边、胶囊角标与 emoji 图标：纸面卡片 + 发丝线 + 一个强调色小圆点标记。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -53,25 +63,22 @@ fun TodayPromptCard(
     modifier: Modifier = Modifier
 ) {
     var showTemplates by rememberSaveable { mutableStateOf(false) }
-    val accent = MaterialTheme.colorScheme.primary
-    val shape = RoundedCornerShape(AppRadius.card)
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = shape,
+        shape = RoundedCornerShape(AppRadius.card),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.18f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             if (!expanded) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    PromptBadge(text = "今日一问")
+                    PromptMarker()
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = prompt.question,
@@ -87,20 +94,19 @@ fun TodayPromptCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 4.dp, top = 4.dp),
+                        .padding(start = 16.dp, end = 4.dp, top = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    PromptBadge(text = "今日一问")
+                    PromptMarker()
                     Spacer(modifier = Modifier.weight(1f))
                     ExpandToggle(expanded = true, onClick = onToggleExpanded)
                 }
                 Text(
                     text = prompt.question,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    lineHeight = 24.sp,
-                    modifier = Modifier.padding(horizontal = 16.dp)
+                    lineHeight = 26.sp,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp)
                 )
                 if (prompt.hint.isNotBlank()) {
                     Spacer(modifier = Modifier.height(4.dp))
@@ -111,31 +117,29 @@ fun TodayPromptCard(
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ActionChip(
-                        text = "✍️ 回答这个问题",
-                        containerColor = accent.copy(alpha = 0.14f),
-                        contentColor = accent,
-                        borderColor = accent.copy(alpha = 0.35f),
+                    PromptAction(
+                        icon = Icons.Outlined.Edit,
+                        text = "写一写",
+                        color = MaterialTheme.colorScheme.primary,
                         onClick = onUsePrompt
                     )
-                    ActionChip(
-                        text = if (showTemplates) "收起模板" else "📋 用模板",
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        borderColor = null,
+                    PromptAction(
+                        icon = if (showTemplates) Icons.Outlined.ExpandLess else Icons.Outlined.Description,
+                        text = if (showTemplates) "收起模板" else "用模板",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         onClick = { showTemplates = !showTemplates }
                     )
                 }
                 if (showTemplates) {
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     FlowRow(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -144,16 +148,21 @@ fun TodayPromptCard(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         DailyPromptProvider.templates.forEach { template ->
-                            ActionChip(
-                                text = "${template.emoji} ${template.title}",
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                borderColor = null,
+                            Surface(
                                 onClick = {
                                     showTemplates = false
                                     onTemplateSelected(template)
-                                }
-                            )
+                                },
+                                shape = RoundedCornerShape(AppRadius.chip),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ) {
+                                Text(
+                                    text = template.title,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -164,72 +173,74 @@ fun TodayPromptCard(
 }
 
 @Composable
-private fun PromptBadge(text: String) {
-    Surface(
-        shape = RoundedCornerShape(AppRadius.chip),
-        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-        contentColor = MaterialTheme.colorScheme.primary
-    ) {
+private fun PromptMarker() {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
         Text(
-            text = text,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 1.sp,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            text = "今日一问",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary
         )
     }
 }
 
 @Composable
 private fun ExpandToggle(expanded: Boolean, onClick: () -> Unit) {
-    // 48dp 触控热区，图标 18dp，视觉轻量不抢注意力。
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.padding(0.dp),
-        shape = RoundedCornerShape(50),
-        color = androidx.compose.ui.graphics.Color.Transparent
+    Row(
+        modifier = Modifier
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(AppRadius.chip))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (expanded) "收起" else "展开",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Icon(
-                imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                contentDescription = if (expanded) "收起今日一问" else "展开今日一问",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.width(18.dp)
-            )
-        }
+        Text(
+            text = if (expanded) "收起" else "展开",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Icon(
+            imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+            contentDescription = if (expanded) "收起今日一问" else "展开今日一问",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 
 @Composable
-private fun ActionChip(
+private fun PromptAction(
+    icon: ImageVector,
     text: String,
-    containerColor: androidx.compose.ui.graphics.Color,
-    contentColor: androidx.compose.ui.graphics.Color,
-    borderColor: androidx.compose.ui.graphics.Color?,
+    color: Color,
     onClick: () -> Unit
 ) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(AppRadius.chip),
-        color = containerColor,
-        contentColor = contentColor,
-        border = borderColor?.let { BorderStroke(1.dp, it) }
+    Row(
+        modifier = Modifier
+            .heightIn(min = 40.dp)
+            .clip(RoundedCornerShape(AppRadius.chip))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = text,
-            fontSize = 12.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+            color = color
         )
     }
 }

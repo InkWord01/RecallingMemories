@@ -21,6 +21,7 @@ import android.text.TextUtils
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.model.Person
 import com.recallingmemories.domain.model.ShareCardOptions
+import com.recallingmemories.domain.usecase.MarkdownFormat
 import com.recallingmemories.domain.usecase.ShareCardPolicy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.ByteArrayOutputStream
@@ -147,7 +148,7 @@ class ShareCardRenderer @Inject constructor(
         if (memory.text.isNotBlank() && contentBottom - bodyTop > w * 0.04f) {
             val bodyPaint = textPaint("#FFFFFF", w * 0.052f, bold = true, serif = true)
             val bodyLayout = buildBodyLayout(
-                text = memory.text,
+                text = MarkdownFormat.plainText(memory.text),
                 paint = bodyPaint,
                 maxWidth = (w - pad * 2f).toInt(),
                 availableHeight = contentBottom - bodyTop,
@@ -239,7 +240,7 @@ class ShareCardRenderer @Inject constructor(
         val textPaint = textPaint("#D9000000", w * 0.032f)
         val bodyLayout = if (memory.text.isNotBlank()) {
             buildBodyLayout(
-                text = memory.text,
+                text = MarkdownFormat.plainText(memory.text),
                 paint = textPaint,
                 maxWidth = innerWidth.toInt(),
                 availableHeight = w * 0.16f,
@@ -419,7 +420,7 @@ class ShareCardRenderer @Inject constructor(
         if (memory.text.isNotBlank() && contentBottom - bodyTop > w * 0.04f) {
             val bodyPaint = textPaint("#2E1F14", w * 0.046f, serif = true)
             val bodyLayout = buildBodyLayout(
-                text = memory.text,
+                text = MarkdownFormat.plainText(memory.text),
                 paint = bodyPaint,
                 maxWidth = (w - pad * 2f).toInt(),
                 availableHeight = contentBottom - bodyTop,

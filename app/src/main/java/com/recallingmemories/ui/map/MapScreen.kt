@@ -38,6 +38,15 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Clear
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Route
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -98,6 +107,7 @@ import com.recallingmemories.service.PrivacyConsentManager
 import com.recallingmemories.ui.component.AnimatedMapIllustration
 import com.recallingmemories.ui.component.HintCard
 import com.recallingmemories.ui.component.RecordHeader
+import com.recallingmemories.ui.component.rememberMarkdownText
 import com.recallingmemories.ui.component.recappBackground
 import com.recallingmemories.ui.theme.AppRadius
 import com.recallingmemories.ui.theme.AppSpacing
@@ -226,12 +236,12 @@ fun MapScreen(
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                     placeholder = { Text("搜索地点，如玄武湖") },
                     leadingIcon = {
-                        Icon(Icons.Default.Search, contentDescription = null)
+                        Icon(Icons.Outlined.Search, contentDescription = null)
                     },
                     trailingIcon = {
                         if (locationQuery.isNotEmpty()) {
                             IconButton(onClick = { locationQuery = "" }) {
-                                Icon(Icons.Default.Clear, contentDescription = "清除地点搜索")
+                                Icon(Icons.Outlined.Clear, contentDescription = "清除地点搜索")
                             }
                         }
                     },
@@ -249,7 +259,7 @@ fun MapScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Icon(
-                        imageVector = Icons.Default.LocationOn,
+                        imageVector = Icons.Outlined.LocationOn,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(40.dp)
@@ -361,33 +371,35 @@ private fun MapPrivacyGate(
             verticalArrangement = Arrangement.Center
         ) {
             Icon(
-                imageVector = Icons.Default.LocationOn,
+                imageVector = Icons.Outlined.LocationOn,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(56.dp)
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                modifier = Modifier.size(36.dp)
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
             Text(
-                text = "地图与定位需要高德 SDK",
+                text = "开启足迹地图",
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "您此前选择了仅使用本地功能。启用地图与定位前，需同意高德地图/定位 SDK 按隐私协议处理设备信息、网络信息与位置信息。",
+                text = "启用前需同意高德地图 / 定位 SDK 按隐私协议处理设备信息、网络信息与位置信息。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(24.dp))
             Button(
                 onClick = onAccept,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = RoundedCornerShape(AppRadius.chip)
+                shape = RoundedCornerShape(AppRadius.chip),
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
             ) {
-                Text("同意并启用地图定位")
+                Text(
+                    text = "同意并启用地图定位",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
         }
     }
@@ -703,46 +715,31 @@ private fun MapContent(
         ) {
             Surface(
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                shadowElevation = 5.dp,
-                border = BorderStroke(
-                    1.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                )
+                shape = RoundedCornerShape(AppRadius.card),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
-                            .background(
-                                MaterialTheme.colorScheme.primaryContainer,
-                                RoundedCornerShape(10.dp)
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.LocationOn,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(9.dp))
+                            .size(6.dp)
+                            .background(MaterialTheme.colorScheme.primary, CircleShape)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
                             text = "我的足迹",
-                            fontSize = 11.sp,
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1
                         )
                         Text(
                             text = "${clusters.size} 个地点 · $totalMemories 条记忆",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -753,30 +750,26 @@ private fun MapContent(
 
             Surface(
                 onClick = { showLocationList = true },
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                shadowElevation = 5.dp,
-                border = BorderStroke(
-                    1.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                )
+                shape = RoundedCornerShape(AppRadius.card),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Default.List,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(5.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "地点列表",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1
                     )
                 }
@@ -785,12 +778,13 @@ private fun MapContent(
 
         // 至少两个地点时才显示轨迹开关，放到左下角，避免和右下角缩放控件重叠。
         if (clusters.size >= 2) {
-            ExtendedFloatingActionButton(
+            Surface(
                 onClick = { showTrajectory = !showTrajectory },
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(16.dp),
-                containerColor = if (showTrajectory) {
+                shape = RoundedCornerShape(AppRadius.chip),
+                color = if (showTrajectory) {
                     MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.surface
@@ -798,19 +792,27 @@ private fun MapContent(
                 contentColor = if (showTrajectory) {
                     MaterialTheme.colorScheme.onPrimary
                 } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
+                    MaterialTheme.colorScheme.onSurface
                 },
-                icon = {
+                border = if (showTrajectory) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Icon(
-                        imageVector = Icons.Default.Route,
+                        imageVector = Icons.Outlined.Route,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
-                },
-                text = {
-                    Text(if (showTrajectory) "隐藏轨迹" else "轨迹还原", fontSize = 12.sp)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (showTrajectory) "隐藏轨迹" else "轨迹还原",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
-            )
+            }
         }
 
         // 右下角自定义地图控件：我的位置 / 放大 / 缩小
@@ -818,13 +820,9 @@ private fun MapContent(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(12.dp),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-            shadowElevation = 5.dp,
-            border = BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-            )
+            shape = RoundedCornerShape(AppRadius.chip),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 IconButton(
@@ -929,7 +927,8 @@ private fun MapContent(
                             },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(AppRadius.card),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Row(
                                 modifier = Modifier.padding(14.dp),
@@ -946,7 +945,7 @@ private fun MapContent(
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = memory.text.ifBlank { "查看这条记忆" },
+                                        text = rememberMarkdownText(memory.text.ifBlank { "查看这条记忆" }),
                                         fontSize = 14.sp,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 2,
@@ -999,7 +998,8 @@ private fun MapContent(
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(AppRadius.card),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Row(
                                 modifier = Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
@@ -1159,7 +1159,7 @@ private fun EmptyMapState(
             .padding(horizontal = AppSpacing.lg),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         // 当前位置卡片
         CurrentLocationCard(
@@ -1170,94 +1170,95 @@ private fun EmptyMapState(
             onRefreshLocation = onRefreshLocation
         )
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(28.dp))
 
-        // 动画地图插画
+        // 虚线墨迹轨迹插画
         AnimatedMapIllustration()
 
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(28.dp))
 
         Text(
             text = "还没有足迹",
-            fontSize = 20.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         Text(
             text = "记录时给个定位，这里就会浮出旅程的地图",
-            fontSize = 14.sp,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            lineHeight = 24.sp,
             modifier = Modifier.padding(horizontal = 20.dp)
         )
 
-        Spacer(modifier = Modifier.height(36.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
         Button(
             onClick = onAutoLocationClick,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
             shape = RoundedCornerShape(AppRadius.chip),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary
             )
         ) {
             Icon(
-                imageVector = Icons.Default.Edit,
+                imageVector = Icons.Outlined.Edit,
                 contentDescription = null,
-                modifier = Modifier.padding(end = 8.dp)
+                modifier = Modifier.size(18.dp)
             )
-            Text("去记录第一条足迹", fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "去记录第一条足迹",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+
+        Spacer(modifier = Modifier.height(28.dp))
+
+        // 三条提示收进一张纸面卡片，行间用缩进发丝线分隔
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(AppRadius.card),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Column {
+                HintCard(
+                    icon = Icons.Outlined.MyLocation,
+                    title = "自动定位",
+                    description = "点击即进入记录页并自动获取当前位置",
+                    onClick = onAutoLocationClick
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 50.dp),
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+                HintCard(
+                    icon = Icons.Outlined.Route,
+                    title = "轨迹还原",
+                    description = "多次记录的地点连成专属路线",
+                    onClick = { Toast.makeText(context, "记录带位置的回忆后，地图右下角可开启路线连成专属轨迹", Toast.LENGTH_LONG).show() }
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 50.dp),
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+                HintCard(
+                    icon = Icons.Outlined.LocationOn,
+                    title = "地图浏览",
+                    description = "在地图上回顾每一段记忆",
+                    onClick = { Toast.makeText(context, "记录足迹后即可在地图上浏览", Toast.LENGTH_SHORT).show() }
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(32.dp))
-
-        HintCard(
-            icon = Icons.Default.MyLocation,
-            title = "自动定位",
-            description = "点击即进入记录页并自动获取当前位置",
-            iconBackgroundColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-            iconTint = MaterialTheme.colorScheme.primary,
-            onClick = onAutoLocationClick
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        HintCard(
-            icon = Icons.Default.Route,
-            title = "轨迹还原",
-            description = "多次记录的地点连成专属路线",
-            iconBackgroundColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-            iconTint = MaterialTheme.colorScheme.primary,
-            onClick = { Toast.makeText(context, "记录带位置的回忆后，地图右下角可开启路线连成专属轨迹", Toast.LENGTH_LONG).show() }
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        HintCard(
-            icon = Icons.Default.LocationOn,
-            title = "地图浏览",
-            description = "在地图上回顾每一段记忆",
-            iconBackgroundColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f),
-            iconTint = MaterialTheme.colorScheme.tertiary,
-            onClick = { Toast.makeText(context, "记录足迹后即可在地图上浏览", Toast.LENGTH_SHORT).show() }
-        )
-
-        Spacer(modifier = Modifier.height(32.dp))
-
-        Text(
-            text = "每一步都值得被记住",
-            fontSize = 12.sp,
-            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 24.dp)
-        )
     }
 }
 
@@ -1272,40 +1273,32 @@ private fun CurrentLocationCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(AppRadius.card),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier.padding(16.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.MyLocation,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "当前位置",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
+                Text(
+                    text = "当前位置",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
 
                 if (hasLocationPermission) {
                     IconButton(
                         onClick = onRefreshLocation,
                         enabled = !isLocationLoading,
-                        modifier = Modifier.size(48.dp)
+                        modifier = Modifier.size(40.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Refresh,
+                            imageVector = Icons.Outlined.Refresh,
                             contentDescription = "刷新位置",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
@@ -1314,26 +1307,26 @@ private fun CurrentLocationCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             when {
                 !hasLocationPermission -> {
                     Text(
                         text = "需要定位权限才能获取当前位置",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     Button(
                         onClick = onRequestLocation,
-                        modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(AppRadius.chip),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         )
                     ) {
-                        Text("授予权限", fontSize = 13.sp)
+                        Text("授予权限", fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     }
                 }
                 isLocationLoading -> {
@@ -1345,8 +1338,8 @@ private fun CurrentLocationCard(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "正在获取位置...",
-                            fontSize = 12.sp,
+                            text = "正在获取位置…",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -1354,20 +1347,20 @@ private fun CurrentLocationCard(
                 currentLocation != null -> {
                     Text(
                         text = currentLocation.address ?: "未知位置",
-                        fontSize = 13.sp,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = String.format("%.6f, %.6f", currentLocation.latitude, currentLocation.longitude),
-                        fontSize = 11.sp,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 else -> {
                     Text(
                         text = "暂无位置信息",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -1388,38 +1381,38 @@ private fun UnlocatedMemoriesBanner(
             .padding(horizontal = AppSpacing.lg)
             .padding(bottom = 8.dp),
         shape = RoundedCornerShape(AppRadius.card),
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Default.LocationOn,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.size(16.dp)
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .background(MaterialTheme.colorScheme.primary, CircleShape)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "$count 条记忆还没有地点",
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = "查看并补录",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSecondaryContainer
+                text = "补录地点",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.primary
             )
             Icon(
-                imageVector = Icons.Default.ChevronRight,
+                imageVector = Icons.Outlined.ChevronRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.size(16.dp)
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
             )
         }
     }
@@ -1497,11 +1490,11 @@ private fun UnlocatedMemoriesSheet(
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text("搜索无地点记忆的文字或原地点") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
                             IconButton(onClick = { query = "" }) {
-                                Icon(Icons.Default.Clear, contentDescription = "清除无地点搜索")
+                                Icon(Icons.Outlined.Clear, contentDescription = "清除无地点搜索")
                             }
                         }
                     },
@@ -1513,7 +1506,7 @@ private fun UnlocatedMemoriesSheet(
             }
             if (memories.isEmpty()) {
                 Text(
-                    text = "所有记忆都已经有地点了 🎉",
+                    text = "所有记忆都已经有地点了",
                     fontSize = 14.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -1553,7 +1546,8 @@ private fun UnlocatedMemoriesSheet(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(AppRadius.card),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Row(
@@ -1589,7 +1583,7 @@ private fun UnlocatedMemoriesSheet(
                             }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = memory.text.ifBlank { "（无文字内容）" },
+                                text = rememberMarkdownText(memory.text.ifBlank { "（无文字内容）" }),
                                 fontSize = 14.sp,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 2,

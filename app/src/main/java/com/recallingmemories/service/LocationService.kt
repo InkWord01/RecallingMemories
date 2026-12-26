@@ -4,6 +4,10 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Geocoder
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.amap.api.location.AMapLocationClient
@@ -43,6 +47,7 @@ class LocationService @Inject constructor(
         private const val TAG = "LocationService"
         private const val LOCATION_TIMEOUT_MS = 15_000L
         private const val GEOCODER_TIMEOUT_MS = 5_000L
+        private const val SYSTEM_LOCATION_TIMEOUT_MS = 5_000L
     }
 
     /**
@@ -145,6 +150,94 @@ class LocationService @Inject constructor(
                     finished = true
                     cleanup()
                 }
+            }
+        }
+
+    /**
+     * 系统 LocationManager 兜底取坐标，仅用于自动天气等不依赖高德 POI 的场景：
+     * 高德 SDK 未授权、配额受限或失败时，仍能拿到本机经纬度。
+     * 优先返回最近一次已知位置，否则最多等待 [timeoutMs] 发起一次单次定位。
+     */
+    suspend fun requestSystemCoordinate(
+        timeoutMs: Long = SYSTEM_LOCATION_TIMEOUT_MS
+    ): Pair<Double, Double>? {
+        if (!hasLocationPermission()) return null
+        if (!PrivacyConsentManager.isAccepted(context)) return null
+        lastKnownDeviceCoordinate()?.let { return it }
+        return try {
+            withTimeoutOrNull(timeoutMs) { requestSingleSystemUpdate() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "系统定位兜底失败", e)
+            null
+        }
+    }
+
+    /** 读取系统 LocationManager 最近一次有效位置；无权限、无缓存或异常时返回 null。 */
+    fun lastKnownDeviceCoordinate(): Pair<Double, Double>? {
+        if (!hasLocationPermission()) return null
+        return try {
+            val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+                ?: return null
+            val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+            val best: Location? = providers.mapNotNull { provider ->
+                if (!runCatching { manager.isProviderEnabled(provider) }.getOrDefault(false)) {
+                    return@mapNotNull null
+                }
+                runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
+            }.filter { it.latitude.isFinite() && it.longitude.isFinite() }
+                .maxByOrNull { it.time }
+            best?.let { Pair(it.latitude, it.longitude) }
+        } catch (e: SecurityException) {
+            Log.w(TAG, "读取系统最近位置缺少权限", e)
+            null
+        } catch (e: Exception) {
+            Log.w(TAG, "读取系统最近位置失败", e)
+            null
+        }
+    }
+
+    private suspend fun requestSingleSystemUpdate(): Pair<Double, Double>? =
+        suspendCancellableCoroutine { cont ->
+            val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            if (manager == null) {
+                if (cont.isActive) cont.resume(null)
+                return@suspendCancellableCoroutine
+            }
+            val providers = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+                .filter { runCatching { manager.isProviderEnabled(it) }.getOrDefault(false) }
+            if (providers.isEmpty()) {
+                if (cont.isActive) cont.resume(null)
+                return@suspendCancellableCoroutine
+            }
+            var finished = false
+            lateinit var listener: LocationListener
+            listener = LocationListener { location ->
+                if (finished) return@LocationListener
+                if (location != null && location.latitude.isFinite() && location.longitude.isFinite()) {
+                    finished = true
+                    runCatching { manager.removeUpdates(listener) }
+                    if (cont.isActive) cont.resume(Pair(location.latitude, location.longitude))
+                }
+            }
+            fun cleanup() {
+                runCatching { manager.removeUpdates(listener) }
+            }
+            cont.invokeOnCancellation { cleanup() }
+            var requested = false
+            providers.forEach { provider ->
+                try {
+                    @Suppress("DEPRECATION")
+                    manager.requestSingleUpdate(provider, listener, Looper.getMainLooper())
+                    requested = true
+                } catch (e: Exception) {
+                    Log.w(TAG, "系统定位请求失败: $provider", e)
+                }
+            }
+            if (!requested && cont.isActive) {
+                finished = true
+                cont.resume(null)
             }
         }
 

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,6 +59,7 @@ import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.usecase.BirthdayPolicy
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.ui.component.AvatarView
+import com.recallingmemories.ui.component.rememberMarkdownText
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.util.Locale
@@ -218,6 +220,7 @@ fun PersonDetailScreen(
                 initialRelationship = current.relationship,
                 initialBirthday = current.birthday,
                 initialNote = current.note,
+                initialPhone = current.phone,
                 onConfirm = { form ->
                     viewModel.updatePerson(form) { ok ->
                         if (ok) {
@@ -240,6 +243,7 @@ private fun PersonHeaderCard(
     onRecordClick: () -> Unit
 ) {
     val relationship = person.relationship?.takeIf { it.isNotBlank() }
+    val phone = person.phone?.takeIf { it.isNotBlank() }
     val note = person.note?.takeIf { it.isNotBlank() }
     val birthdayText = formatBirthdayDisplay(person.birthday)
     val birthdayStatus = remember(person.birthday) {
@@ -279,6 +283,23 @@ private fun PersonHeaderCard(
                             )
                         }
                     }
+                }
+            }
+
+            if (phone != null) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Phone,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = phone,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                 }
             }
 
@@ -323,10 +344,10 @@ private fun PersonHeaderCard(
                 }
             }
 
-            if (relationship == null && birthdayText == null && note == null) {
+            if (relationship == null && phone == null && birthdayText == null && note == null) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "点击右上角编辑，可补充关系、生日和备注",
+                    text = "点击右上角编辑，可补充手机号、关系、生日和备注",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -395,7 +416,7 @@ private fun PersonMemoryCard(
                 Spacer(modifier = Modifier.height(6.dp))
                 val content = memory.text.trim()
                 Text(
-                    text = if (content.isNotEmpty()) content else "（仅附件，无文字记录）",
+                    text = rememberMarkdownText(if (content.isNotEmpty()) content else "（仅附件，无文字记录）"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (content.isNotEmpty()) {
                         MaterialTheme.colorScheme.onSurface

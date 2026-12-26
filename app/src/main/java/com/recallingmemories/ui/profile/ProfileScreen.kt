@@ -15,21 +15,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Help
-import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.FileDownload
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LocalOffer
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.filled.PrivacyTip
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.automirrored.outlined.Help
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LocalOffer
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.PrivacyTip
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -129,7 +129,7 @@ fun ProfileScreen(
             // 回忆
             SettingsGroupCard(title = "回忆") {
                 SettingsRow(
-                    icon = Icons.Default.CalendarMonth,
+                    icon = Icons.Outlined.CalendarMonth,
                     title = "那年今日",
                     subtitle = "重温历史上的今天",
                     status = if (onThisDayCount > 0) "${onThisDayCount}条" else null,
@@ -139,7 +139,7 @@ fun ProfileScreen(
                 SettingsDivider()
 
                 SettingsRow(
-                    icon = Icons.Default.Star,
+                    icon = Icons.Outlined.Star,
                     title = "我的收藏",
                     subtitle = "快速重温标记为收藏的记忆",
                     status = if (summary.favoriteCount > 0) "${summary.favoriteCount}条" else null,
@@ -149,7 +149,7 @@ fun ProfileScreen(
                 SettingsDivider()
 
                 SettingsRow(
-                    icon = Icons.Default.DateRange,
+                    icon = Icons.Outlined.DateRange,
                     title = "本月回忆报告",
                     subtitle = if (summary.totalCount == 0) {
                         "记录第一条回忆后生成专属月报"
@@ -164,7 +164,7 @@ fun ProfileScreen(
                     SettingsDivider()
                     val days = nextBirthday.status.daysUntil
                     SettingsRow(
-                        icon = Icons.Default.People,
+                        icon = Icons.Outlined.People,
                         title = if (days <= 30) "近期生日" else "最近生日",
                         subtitle = "${nextBirthday.name} ${nextBirthday.status.descriptionWithAge}",
                         status = when (days) {
@@ -180,7 +180,7 @@ fun ProfileScreen(
             // 偏好
             SettingsGroupCard(title = "偏好") {
                 SettingsRow(
-                    icon = Icons.Default.Palette,
+                    icon = Icons.Outlined.Palette,
                     title = "主题设置",
                     subtitle = "切换视觉风格",
                     status = currentTheme.displayName,
@@ -191,7 +191,7 @@ fun ProfileScreen(
 
                 // 通知设置入口（跳转到通知与推送设置页，含那年今日/日常提醒开关）
                 SettingsRow(
-                    icon = Icons.Default.Notifications,
+                    icon = Icons.Outlined.Notifications,
                     title = "通知与推送",
                     subtitle = "管理提醒与推送",
                     onClick = onNotificationSettingsClick
@@ -200,7 +200,7 @@ fun ProfileScreen(
                 SettingsDivider()
 
                 SettingsRow(
-                    icon = Icons.Default.People,
+                    icon = Icons.Outlined.People,
                     title = "人物管理",
                     subtitle = "维护记忆中的人",
                     status = if (peopleCount.isNotEmpty()) "${peopleCount.size}人" else null,
@@ -210,7 +210,7 @@ fun ProfileScreen(
                 SettingsDivider()
 
                 SettingsRow(
-                    icon = Icons.Default.LocalOffer,
+                    icon = Icons.Outlined.LocalOffer,
                     title = "标签管理",
                     subtitle = "重命名、合并或删除标签",
                     onClick = onTagManagementClick
@@ -220,7 +220,7 @@ fun ProfileScreen(
             // 隐私与安全
             SettingsGroupCard(title = "隐私与安全") {
                 SettingsRow(
-                    icon = Icons.Default.Lock,
+                    icon = Icons.Outlined.Lock,
                     title = "应用锁",
                     subtitle = "打开应用或从后台返回时验证身份",
                     status = if (appLockConfig.enabled) "已开启" else null,
@@ -231,7 +231,7 @@ fun ProfileScreen(
             // 我的
             SettingsGroupCard(title = "我的") {
                 SettingsRow(
-                    icon = Icons.Default.FileDownload,
+                    icon = Icons.Outlined.FileDownload,
                     title = "数据导出",
                     subtitle = "导出 Markdown 或 PDF",
                     onClick = onExportClick
@@ -240,7 +240,7 @@ fun ProfileScreen(
                 SettingsDivider()
 
                 SettingsRow(
-                    icon = Icons.Default.Backup,
+                    icon = Icons.Outlined.Backup,
                     title = "数据与备份",
                     subtitle = "本地完整备份与恢复",
                     onClick = onCloudSyncClick
@@ -249,7 +249,7 @@ fun ProfileScreen(
                 SettingsDivider()
 
                 SettingsRow(
-                    icon = Icons.Default.DeleteOutline,
+                    icon = Icons.Outlined.Delete,
                     title = "存储与缓存",
                     subtitle = "查看占用并清理缓存 / 导出文件",
                     onClick = onStorageSettingsClick
@@ -259,31 +259,31 @@ fun ProfileScreen(
             // 关于
             SettingsGroupCard(title = "关于") {
                 SettingsRow(
-                    icon = Icons.AutoMirrored.Filled.Help,
+                    icon = Icons.AutoMirrored.Outlined.Help,
                     title = "操作手册",
                     onClick = onUserManualClick
                 )
                 SettingsDivider()
                 SettingsRow(
-                    icon = Icons.Default.Info,
+                    icon = Icons.Outlined.Info,
                     title = "帮助中心",
                     onClick = onHelpCenterClick
                 )
                 SettingsDivider()
                 SettingsRow(
-                    icon = Icons.Default.PrivacyTip,
+                    icon = Icons.Outlined.PrivacyTip,
                     title = "隐私协议",
                     onClick = onPrivacyPolicyClick
                 )
                 SettingsDivider()
                 SettingsRow(
-                    icon = Icons.Default.VerifiedUser,
+                    icon = Icons.Outlined.VerifiedUser,
                     title = "用户协议",
                     onClick = onTermsOfServiceClick
                 )
                 SettingsDivider()
                 SettingsRow(
-                    icon = Icons.Default.Star,
+                    icon = Icons.Outlined.Star,
                     title = "关于拾忆",
                     status = "v${BuildConfig.VERSION_NAME}",
                     onClick = onAboutClick
@@ -293,8 +293,8 @@ fun ProfileScreen(
             // 版本信息
             Text(
                 text = "版本 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.CenterHorizontally)
             )
 
@@ -307,9 +307,8 @@ fun ProfileScreen(
             ) {
                 Text(
                     text = "拾忆，留住每一个值得被记住的瞬间。",
-                    fontSize = 12.sp,
-                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

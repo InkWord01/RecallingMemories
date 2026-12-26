@@ -25,9 +25,11 @@ import com.recallingmemories.service.AudioRecorder
 import com.recallingmemories.service.DraftReferences
 import com.recallingmemories.service.DraftService
 import com.recallingmemories.service.LocationService
+import com.recallingmemories.service.ResolvedLocation
 import com.recallingmemories.service.SpeechService
 import com.recallingmemories.service.TagSettingsService
 import com.recallingmemories.service.VideoSupport
+import com.recallingmemories.service.WeatherService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -44,12 +46,16 @@ import javax.inject.Inject
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/** 当前天气值的来源：自动按本机定位获取 / 用户手动选择。 */
+enum class WeatherSource { NONE, AUTO, MANUAL }
+
 @HiltViewModel
 class RecordViewModel @Inject constructor(
     private val personRepository: PersonRepository,
     private val memoryRepository: MemoryRepository,
     private val attachmentRepository: AttachmentRepository,
     private val locationService: LocationService,
+    private val weatherService: WeatherService,
     private val saveMemoryUseCase: SaveMemoryUseCase,
     private val draftService: DraftService,
     private val speechService: SpeechService,
@@ -72,6 +78,10 @@ class RecordViewModel @Inject constructor(
     val isSaving = mutableStateOf(false)
     val isLocationLoading = mutableStateOf(false)
 
+    /** 天气自动获取状态：来源用于决定文案与是否允许自动覆盖；loading 用于展示「正在获取…」。 */
+    val weatherSource = mutableStateOf(WeatherSource.NONE)
+    val isWeatherLoading = mutableStateOf(false)
+
     /** 当前正在编辑的草稿 id；未决定是否继续旧草稿时为空。 */
     val currentDraftId = mutableStateOf<String?>(null)
     /** 草稿箱列表（不含空草稿），按最近更新时间倒序。 */
@@ -88,10 +98,17 @@ class RecordViewModel @Inject constructor(
     private var draftGeneration = 0
     /** 定位请求令牌：切换草稿/新建草稿后递增，旧请求返回时不再修改加载状态与锚点。 */
     private var locationRequestToken = 0L
+    /** 天气请求令牌：手动改选/切换草稿/保存后递增，旧请求返回时直接丢弃。 */
+    private var weatherRequestToken = 0L
 
     private fun invalidatePendingLocation() {
         locationRequestToken++
         isLocationLoading.value = false
+    }
+
+    private fun invalidatePendingWeather() {
+        weatherRequestToken++
+        isWeatherLoading.value = false
     }
 
     /** 音频附件录制状态与已录制时长。 */
@@ -182,7 +199,11 @@ class RecordViewModel @Inject constructor(
         draftService.setActiveDraftId(draft.id)
         applyDraftState(draft.state)
         refreshDraftList()
-        if (spacetimeAnchor.value == null) beginLocationForCurrentDraft()
+        if (spacetimeAnchor.value == null) {
+            beginLocationForCurrentDraft()
+        } else {
+            spacetimeAnchor.value?.coordinate?.let { (lat, lng) -> maybeAutoFetchWeather(lat, lng) }
+        }
     }
 
     /** 用户选择不继续旧草稿，开启一份新的空白草稿（旧草稿仍保留在草稿箱）。 */
@@ -198,6 +219,9 @@ class RecordViewModel @Inject constructor(
 
     private fun applyDraftState(state: DraftService.DraftState) {
         invalidatePendingLocation()
+        invalidatePendingWeather()
+        val restoredWeather = WeatherOptions.fromCode(state.anchorWeather)?.code
+        weatherSource.value = if (restoredWeather != null) WeatherSource.MANUAL else WeatherSource.NONE
         draftText.value = limitText(state.text)
 
         // 附件：仅保留文件仍存在的，避免恢复出指向已删除文件的脏引用。
@@ -224,9 +248,9 @@ class RecordViewModel @Inject constructor(
                 timestamp = Date(ts),
                 locationName = state.anchorLocationName,
                 coordinate = state.anchorLatitude?.let { lat -> state.anchorLongitude?.let { lng -> Pair(lat, lng) } },
-                weatherIcon = state.anchorWeather
+                weatherIcon = restoredWeather
             )
-        } ?: state.anchorWeather?.let { weather ->
+        } ?: restoredWeather?.let { weather ->
             SpacetimeAnchor(timestamp = Date(), weatherIcon = weather)
         }
 
@@ -239,6 +263,8 @@ class RecordViewModel @Inject constructor(
     /** 清空内存中的编辑状态，不删除任何已存入草稿箱的记录或附件文件。 */
     private fun resetEditorState() {
         invalidatePendingLocation()
+        invalidatePendingWeather()
+        weatherSource.value = WeatherSource.NONE
         draftText.value = ""
         attachments.clear()
         tags.clear()
@@ -629,7 +655,11 @@ class RecordViewModel @Inject constructor(
         draftService.setActiveDraftId(target.id)
         applyDraftState(target.state)
         refreshDraftList()
-        if (spacetimeAnchor.value == null) beginLocationForCurrentDraft()
+        if (spacetimeAnchor.value == null) {
+            beginLocationForCurrentDraft()
+        } else {
+            spacetimeAnchor.value?.coordinate?.let { (lat, lng) -> maybeAutoFetchWeather(lat, lng) }
+        }
         return true
     }
 
@@ -862,8 +892,10 @@ class RecordViewModel @Inject constructor(
             }
 
             var resolvedName: String? = null
+            var resolvedLocation: ResolvedLocation? = null
             try {
                 val location = locationService.requestCurrentLocation()
+                resolvedLocation = location
                 if (location != null && isSameContext()) {
                     resolvedName = location.name?.takeIf { name -> name.isNotBlank() }
                         ?: String.format(Locale.CHINA, "%.5f, %.5f", location.latitude, location.longitude)
@@ -885,6 +917,18 @@ class RecordViewModel @Inject constructor(
                 }
             }
             if (isSameContext()) {
+                // 定位完成后自动获取天气：高德没拿到坐标时退回系统最近位置/单次定位，仅用于天气。
+                if (weatherSource.value != WeatherSource.MANUAL) {
+                    val coords = resolvedLocation?.let { Pair(it.latitude, it.longitude) }
+                    if (coords != null) {
+                        invalidatePendingWeather()
+                        weatherSource.value = WeatherSource.NONE
+                        spacetimeAnchor.value = spacetimeAnchor.value?.copy(weatherIcon = null)
+                        maybeAutoFetchWeather(coords.first, coords.second)
+                    } else {
+                        maybeAutoFetchWeatherFromSystemLocation()
+                    }
+                }
                 persistDraft()
                 onResult?.invoke(resolvedName)
             } else {
@@ -910,6 +954,13 @@ class RecordViewModel @Inject constructor(
             coordinate = Pair(latitude, longitude)
         )
         persistDraft()
+        // 地图选点换了地点后刷新自动天气；手动选过的天气保持不变。
+        if (weatherSource.value != WeatherSource.MANUAL) {
+            invalidatePendingWeather()
+            weatherSource.value = WeatherSource.NONE
+            spacetimeAnchor.value = spacetimeAnchor.value?.copy(weatherIcon = null)
+            maybeAutoFetchWeather(latitude, longitude)
+        }
     }
 
     /**
@@ -928,14 +979,119 @@ class RecordViewModel @Inject constructor(
         persistDraft()
     }
 
-    /** 选择或取消当前记录的天气；天气 code 随草稿保存并在保存记忆时写入 weatherIcon。 */
+    /**
+     * 选择或取消当前记录的天气；天气 code 随草稿保存并在保存记忆时写入 weatherIcon。
+     * 用户一旦手动点选就记为手动来源，后续定位刷新不会覆盖；再点一次取消。
+     */
     fun toggleWeather(code: String?) {
         if (currentDraftId.value == null) return
+        invalidatePendingWeather()
         val normalized = code?.let { WeatherOptions.fromCode(it)?.code }
         val current = spacetimeAnchor.value ?: SpacetimeAnchor(timestamp = Date())
-        val next = if (normalized == current.weatherIcon) null else normalized
+        val currentCode = WeatherOptions.fromCode(current.weatherIcon)?.code
+        val next = if (normalized == currentCode) null else normalized
         spacetimeAnchor.value = current.copy(weatherIcon = next)
+        weatherSource.value = if (next != null) WeatherSource.MANUAL else WeatherSource.NONE
         persistDraft()
+    }
+
+    /**
+     * 用户主动点击「自动获取 / 刷新」：重新定位并查询当前天气，成功后覆盖手动值。
+     * @param onResult true 表示已更新；false 表示定位/网络失败或请求被取消
+     */
+    fun requestAutoWeather(onResult: ((Boolean) -> Unit)? = null) {
+        val requestDraftId = currentDraftId.value
+        if (requestDraftId == null || isWeatherLoading.value) {
+            onResult?.invoke(false)
+            return
+        }
+        val requestGeneration = draftGeneration
+        val token = ++weatherRequestToken
+        isWeatherLoading.value = true
+        viewModelScope.launch {
+            var resolved: ResolvedLocation? = null
+            var coordinate: Pair<Double, Double>? = null
+            val code = try {
+                val location = locationService.requestCurrentLocation()
+                resolved = location
+                coordinate = location?.let { Pair(it.latitude, it.longitude) }
+                    ?: locationService.requestSystemCoordinate()
+                coordinate?.let { (lat, lng) -> weatherService.fetchCurrentWeather(lat, lng) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (weatherRequestToken != token ||
+                draftGeneration != requestGeneration ||
+                currentDraftId.value != requestDraftId
+            ) {
+                onResult?.invoke(false)
+                return@launch
+            }
+            isWeatherLoading.value = false
+            if (code != null) {
+                val current = spacetimeAnchor.value ?: SpacetimeAnchor(timestamp = Date())
+                val location = resolved
+                val picked = coordinate
+                spacetimeAnchor.value = current.copy(
+                    weatherIcon = code,
+                    coordinate = current.coordinate ?: picked,
+                    locationName = current.locationName?.takeIf { it.isNotBlank() }
+                        ?: location?.name?.takeIf { it.isNotBlank() }
+                )
+                weatherSource.value = WeatherSource.AUTO
+                persistDraft()
+                onResult?.invoke(true)
+            } else {
+                onResult?.invoke(false)
+            }
+        }
+    }
+
+    /**
+     * 静默自动获取天气：仅当天气尚未手动选择时生效；网络或接口失败静默降级，不影响手动选择。
+     */
+    private fun maybeAutoFetchWeather(latitude: Double, longitude: Double) {
+        launchAutoWeatherFetch { Pair(latitude, longitude) }
+    }
+
+    /** 高德未取到坐标时，尝试用系统定位兜底获取天气坐标。 */
+    private fun maybeAutoFetchWeatherFromSystemLocation() {
+        if (weatherSource.value != WeatherSource.NONE || isWeatherLoading.value) return
+        launchAutoWeatherFetch { locationService.requestSystemCoordinate() }
+    }
+
+    private fun launchAutoWeatherFetch(
+        resolveCoordinate: suspend () -> Pair<Double, Double>?
+    ) {
+        val requestDraftId = currentDraftId.value ?: return
+        if (weatherSource.value != WeatherSource.NONE || isWeatherLoading.value) return
+        val requestGeneration = draftGeneration
+        val token = ++weatherRequestToken
+        isWeatherLoading.value = true
+        viewModelScope.launch {
+            val code = try {
+                val coords = resolveCoordinate()
+                if (coords == null) null else weatherService.fetchCurrentWeather(coords.first, coords.second)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (weatherRequestToken != token ||
+                draftGeneration != requestGeneration ||
+                currentDraftId.value != requestDraftId
+            ) {
+                return@launch
+            }
+            isWeatherLoading.value = false
+            if (code != null && weatherSource.value == WeatherSource.NONE) {
+                val current = spacetimeAnchor.value ?: SpacetimeAnchor(timestamp = Date())
+                spacetimeAnchor.value = current.copy(weatherIcon = code)
+                weatherSource.value = WeatherSource.AUTO
+            }
+        }
     }
 
     fun toggleMood(mood: String) {
@@ -978,7 +1134,12 @@ class RecordViewModel @Inject constructor(
             anchorLocationName = anchor?.locationName,
             anchorLatitude = anchor?.coordinate?.first,
             anchorLongitude = anchor?.coordinate?.second,
-            anchorWeather = anchor?.weatherIcon,
+            // 自动获取的天气只用于当前记录，不写入草稿；仅手动选择的天气随草稿保存。
+            anchorWeather = if (weatherSource.value == WeatherSource.MANUAL) {
+                WeatherOptions.fromCode(anchor?.weatherIcon)?.code
+            } else {
+                null
+            },
             anchorEdited = anchorEdited
         )
     }
@@ -1045,6 +1206,8 @@ class RecordViewModel @Inject constructor(
                 if (result.isSuccess) {
                     draftSaveJob?.cancel()
                     invalidatePendingLocation()
+                    invalidatePendingWeather()
+                    weatherSource.value = WeatherSource.NONE
                     val newDraftId = UUID.randomUUID().toString()
                     draftGeneration++
                     currentDraftId.value = newDraftId

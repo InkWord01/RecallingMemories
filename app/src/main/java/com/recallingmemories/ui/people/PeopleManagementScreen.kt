@@ -1,6 +1,9 @@
 package com.recallingmemories.ui.people
 
+import android.Manifest
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,11 +32,13 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +52,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.recallingmemories.data.db.PersonWithMemoryCount
 import com.recallingmemories.domain.usecase.BirthdayPolicy
 import com.recallingmemories.ui.component.AvatarView
+import com.recallingmemories.ui.component.hasPermission
 import java.time.LocalDate
 
 private enum class PersonSortOption(val label: String) {
@@ -63,11 +69,36 @@ fun PeopleManagementScreen(
     viewModel: PeopleManagementViewModel = hiltViewModel()
 ) {
     val peopleWithCount by viewModel.peopleWithCount.collectAsState()
+    val people by viewModel.people.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
     var editingPerson by remember { mutableStateOf<PersonWithMemoryCount?>(null) }
     var pendingDelete by remember { mutableStateOf<PersonWithMemoryCount?>(null) }
     var sortOption by remember { mutableStateOf(PersonSortOption.RECENT) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var showContactsRationale by remember { mutableStateOf(false) }
     val context = LocalContext.current
+
+    // 仅当用户点击「从通讯录导入」时才申请权限，不打扰日常使用。
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            showImportDialog = true
+        } else {
+            Toast.makeText(
+                context,
+                "未授予通讯录权限，无法读取联系人。可在系统设置中开启。",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+    val requestContactImport = {
+        if (context.hasPermission(Manifest.permission.READ_CONTACTS)) {
+            showImportDialog = true
+        } else {
+            showContactsRationale = true
+        }
+    }
 
     val sortedPeople = remember(peopleWithCount, sortOption) {
         when (sortOption) {
@@ -92,6 +123,11 @@ fun PeopleManagementScreen(
                     IconButton(onClick = onBackClick) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
+                },
+                actions = {
+                    TextButton(onClick = { requestContactImport() }) {
+                        Text("从通讯录导入")
+                    }
                 }
             )
         },
@@ -105,7 +141,8 @@ fun PeopleManagementScreen(
             EmptyPeopleView(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .padding(innerPadding),
+                onImportClick = { requestContactImport() }
             )
         } else {
             LazyColumn(
@@ -163,7 +200,8 @@ fun PeopleManagementScreen(
                     avatarPath = form.avatarPath,
                     relationship = form.relationship,
                     birthday = form.birthday,
-                    note = form.note
+                    note = form.note,
+                    phone = form.phone
                 ) { ok ->
                     if (ok) {
                         Toast.makeText(context, "已添加「${form.name}」", Toast.LENGTH_SHORT).show()
@@ -185,6 +223,7 @@ fun PeopleManagementScreen(
             initialRelationship = personWithCount.relationship,
             initialBirthday = personWithCount.birthday,
             initialNote = personWithCount.note,
+            initialPhone = personWithCount.phone,
             onConfirm = { form ->
                 viewModel.updatePerson(
                     person = personWithCount.toPersonEntity(),
@@ -192,7 +231,8 @@ fun PeopleManagementScreen(
                     newAvatarPath = form.avatarPath,
                     newRelationship = form.relationship,
                     newBirthday = form.birthday,
-                    newNote = form.note
+                    newNote = form.note,
+                    newPhone = form.phone
                 ) { ok ->
                     if (ok) {
                         Toast.makeText(context, "已更新为「${form.name}」", Toast.LENGTH_SHORT).show()
@@ -237,6 +277,59 @@ fun PeopleManagementScreen(
             }
         )
     }
+
+    if (showContactsRationale) {
+        AlertDialog(
+            onDismissRequest = { showContactsRationale = false },
+            title = { Text("从通讯录导入") },
+            text = {
+                Text("需要读取本机通讯录，用于把联系人的姓名、头像和手机号添加为人物。联系人只保存在本机，不会上传。")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showContactsRationale = false
+                    contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                }) {
+                    Text("继续")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showContactsRationale = false }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+
+    if (showImportDialog) {
+        val contactLoadState by viewModel.contactLoadState.collectAsState()
+        val importingContacts by viewModel.importingContacts.collectAsState()
+        val existingIdentifiers = remember(people) {
+            people.mapNotNull { it.contactIdentifier }.toSet()
+        }
+        LaunchedEffect(Unit) { viewModel.loadContacts() }
+        ContactImportDialog(
+            loadState = contactLoadState,
+            existingIdentifiers = existingIdentifiers,
+            importing = importingContacts,
+            onImport = { selected ->
+                viewModel.importContacts(selected) { summary ->
+                    showImportDialog = false
+                    viewModel.resetContactLoadState()
+                    val message = buildString {
+                        append("已导入 ${summary.imported} 位人物")
+                        if (summary.skipped > 0) append("，跳过 ${summary.skipped} 位已添加的")
+                        if (summary.failed > 0) append("，${summary.failed} 位失败")
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDismiss = {
+                showImportDialog = false
+                viewModel.resetContactLoadState()
+            }
+        )
+    }
 }
 
 @Composable
@@ -247,6 +340,7 @@ private fun PersonItem(
     onDelete: () -> Unit
 ) {
     val relationship = personWithCount.relationship?.takeIf { it.isNotBlank() }
+    val phone = personWithCount.phone?.takeIf { it.isNotBlank() }
     val upcomingBirthday = remember(personWithCount.birthday) {
         BirthdayPolicy.status(personWithCount.birthday, LocalDate.now())
             ?.takeIf { it.daysUntil <= 30 }
@@ -254,6 +348,10 @@ private fun PersonItem(
     val subtitle = buildString {
         if (relationship != null) {
             append(relationship)
+            append(" · ")
+        }
+        if (phone != null) {
+            append(phone)
             append(" · ")
         }
         append("关联 ${personWithCount.memoryCount} 条记忆")
@@ -308,7 +406,10 @@ private fun PersonItem(
 }
 
 @Composable
-private fun EmptyPeopleView(modifier: Modifier = Modifier) {
+private fun EmptyPeopleView(
+    modifier: Modifier = Modifier,
+    onImportClick: () -> Unit = {}
+) {
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -327,9 +428,13 @@ private fun EmptyPeopleView(modifier: Modifier = Modifier) {
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "添加经常一起记录的人，方便管理。",
+            text = "添加经常一起记录的人，或从本机通讯录导入。",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Spacer(modifier = Modifier.height(16.dp))
+        OutlinedButton(onClick = onImportClick) {
+            Text("从通讯录导入")
+        }
     }
 }

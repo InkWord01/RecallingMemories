@@ -2,31 +2,35 @@ package com.recallingmemories.ui.component
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.recallingmemories.ui.theme.AppRadius
 
+/**
+ * 月份选择：左侧衬线大字「2026年12月」+ 可点下拉箭头，右侧无底色的上一月/下一月图标按钮。
+ * 去掉了左右两个方块底与居中排版，让月份成为这一屏的标题。
+ */
 @Composable
 fun MonthSelector(
     year: Int,
@@ -42,33 +46,13 @@ fun MonthSelector(
     onTitleClick: (() -> Unit)? = null
 ) {
     Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(
-            onClick = onPreviousMonth,
-            modifier = Modifier.size(48.dp),
-            shape = RoundedCornerShape(AppRadius.navBar),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
-        ) {
-            Box(
-                modifier = Modifier.size(48.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.ChevronLeft,
-                    contentDescription = "上个月",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-
         Row(
             modifier = Modifier
                 .weight(1f)
-                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(8.dp))
                 .let { base ->
                     if (onTitleClick != null) {
                         base.clickable(onClickLabel = "选择年月", onClick = onTitleClick)
@@ -76,48 +60,21 @@ fun MonthSelector(
                         base
                     }
                 }
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "${year}年${month}月",
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-                maxLines = 2
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground
             )
             if (onTitleClick != null) {
+                Spacer(modifier = Modifier.width(2.dp))
                 Icon(
-                    imageVector = Icons.Filled.KeyboardArrowDown,
+                    imageVector = Icons.Outlined.ExpandMore,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-
-        Surface(
-            onClick = { if (canGoNext) onNextMonth() },
-            enabled = canGoNext,
-            modifier = Modifier.size(48.dp),
-            shape = RoundedCornerShape(AppRadius.navBar),
-            color = if (canGoNext) {
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-            }
-        ) {
-            Box(
-                modifier = Modifier.size(48.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.ChevronRight,
-                    contentDescription = "下个月",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (canGoNext) 1f else 0.35f),
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
@@ -129,11 +86,35 @@ fun MonthSelector(
             ) {
                 Text(
                     text = "回到本月",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Medium
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
+        }
+
+        IconButton(onClick = onPreviousMonth) {
+            Icon(
+                imageVector = Icons.Outlined.ChevronLeft,
+                contentDescription = "上个月",
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+
+        IconButton(
+            onClick = { if (canGoNext) onNextMonth() },
+            enabled = canGoNext
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.ChevronRight,
+                contentDescription = "下个月",
+                tint = if (canGoNext) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                },
+                modifier = Modifier.size(22.dp)
+            )
         }
     }
 }

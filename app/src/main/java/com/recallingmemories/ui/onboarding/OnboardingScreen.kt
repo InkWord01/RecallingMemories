@@ -12,13 +12,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,16 +34,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.recallingmemories.domain.model.TimeOfDay
+import com.recallingmemories.ui.component.recappBackground
+import com.recallingmemories.ui.theme.AppRadius
+import com.recallingmemories.ui.theme.AppSpacing
 import kotlinx.coroutines.launch
+
+private data class OnboardingPage(
+    val icon: ImageVector,
+    val title: String,
+    val subtitle: String
+)
 
 @Composable
 fun OnboardingScreen(onFinish: () -> Unit = {}) {
@@ -44,32 +58,19 @@ fun OnboardingScreen(onFinish: () -> Unit = {}) {
     val timeOfDay = TimeOfDay.now()
 
     val pages = listOf(
-        Triple("✨", timeOfDay.greeting, "打开就能写。一瞬间的想法，不会从指缝溜走。"),
-        Triple("📍", "时空都在", "自动记录在哪、和谁、什么时间。还原此刻的全部语境。"),
-        Triple("📅", "那年今日", "一年后，今天写下的想法会被悄悄送回来。"),
-        Triple("🔒", "默认本地存储", "记忆默认保存在本机；地图定位使用高德 SDK，仅在您同意后启用。云同步默认关闭，仅在您主动配置 WebDAV 并手动上传时发送加密备份，系统自动云备份已关闭。")
+        OnboardingPage(Icons.Outlined.Edit, timeOfDay.greeting, "打开就能写。一瞬间的想法，不会从指缝溜走。"),
+        OnboardingPage(Icons.Outlined.LocationOn, "时空都在", "自动记录在哪、和谁、什么时间。还原此刻的全部语境。"),
+        OnboardingPage(Icons.Outlined.CalendarMonth, "那年今日", "一年后，今天写下的想法会被悄悄送回来。"),
+        OnboardingPage(Icons.Outlined.Lock, "默认本地存储", "记忆默认保存在本机；地图定位使用高德 SDK，仅在您同意后启用。云同步默认关闭，仅在您主动配置 WebDAV 并手动上传时发送加密备份，系统自动云备份已关闭。")
     )
 
-    val primaryColor = Color(0xFF6C9CFF)
-    val backgroundColor = Color(0xFFFAFBFE)
-    val surfaceColor = Color(0xFFFFFFFF)
-    val onBackgroundColor = Color(0xFF2D3436)
-    val onSurfaceVariant = Color(0xFF8B95A5)
+    val colorScheme = MaterialTheme.colorScheme
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            primaryColor.copy(alpha = 0.08f),
-                            backgroundColor
-                        )
-                    )
-                )
-        )
-
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .recappBackground()
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -78,13 +79,13 @@ fun OnboardingScreen(onFinish: () -> Unit = {}) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = AppSpacing.lg, vertical = 8.dp),
                 horizontalArrangement = Arrangement.End
             ) {
                 TextButton(onClick = onFinish) {
                     Text(
                         text = "跳过",
-                        color = onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -100,24 +101,23 @@ fun OnboardingScreen(onFinish: () -> Unit = {}) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(32.dp),
+                        .padding(horizontal = 32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Text(
-                        text = icon,
-                        fontSize = 72.sp,
-                        modifier = Modifier.alpha(0.8f)
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = colorScheme.primary,
+                        modifier = Modifier.size(36.dp)
                     )
 
-                    Spacer(modifier = Modifier.height(32.dp))
+                    Spacer(modifier = Modifier.height(AppSpacing.xl))
 
                     Text(
                         text = title,
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = FontFamily.Serif,
-                        color = onBackgroundColor,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = colorScheme.onBackground,
                         textAlign = TextAlign.Center
                     )
 
@@ -125,8 +125,8 @@ fun OnboardingScreen(onFinish: () -> Unit = {}) {
 
                     Text(
                         text = subtitle,
-                        fontSize = 17.sp,
-                        color = onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
                 }
@@ -142,19 +142,17 @@ fun OnboardingScreen(onFinish: () -> Unit = {}) {
                 repeat(4) { index ->
                     val width by animateFloatAsState(
                         targetValue = if (pagerState.currentPage == index) 20f else 6f,
-                        animationSpec = tween(300)
+                        animationSpec = tween(300),
+                        label = "onboardingDot"
                     )
+                    val selected = pagerState.currentPage == index
                     Box(
                         modifier = Modifier
+                            .clip(RoundedCornerShape(2.dp))
                             .width(width.dp)
-                            .height(6.dp)
+                            .height(2.dp)
                             .background(
-                                color = if (pagerState.currentPage == index) {
-                                    primaryColor
-                                } else {
-                                    primaryColor.copy(alpha = 0.2f)
-                                },
-                                shape = CircleShape
+                                if (selected) colorScheme.primary else colorScheme.outlineVariant
                             )
                     )
                     if (index < 3) {
@@ -163,7 +161,7 @@ fun OnboardingScreen(onFinish: () -> Unit = {}) {
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             Button(
                 onClick = {
@@ -178,16 +176,17 @@ fun OnboardingScreen(onFinish: () -> Unit = {}) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 32.dp)
-                    .height(56.dp),
+                    .height(52.dp),
+                shape = RoundedCornerShape(AppRadius.chip),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = primaryColor
+                    containerColor = colorScheme.primary,
+                    contentColor = colorScheme.onPrimary
                 )
             ) {
                 Text(
                     text = if (pagerState.currentPage < 3) "继续" else "开始记录",
-                    color = Color.White,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Medium
+                    fontSize = 16.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium
                 )
             }
 

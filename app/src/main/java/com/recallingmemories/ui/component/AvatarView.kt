@@ -53,7 +53,7 @@ fun AvatarView(
         modifier = modifier
             .size(48.dp)
             .clip(CircleShape)
-            .background(Color.hsv(hue * 360f, 0.5f, 0.7f)),
+            .background(Color.hsv(hue * 360f, 0.36f, 0.62f)),
         contentAlignment = Alignment.Center
     ) {
         if (imageModel != null) {

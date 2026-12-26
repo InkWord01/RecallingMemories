@@ -1,12 +1,14 @@
 package com.recallingmemories.ui.timeline
 
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,19 +23,18 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SelectableDates
@@ -71,7 +72,7 @@ import com.recallingmemories.ui.component.EmptyStateView
 import com.recallingmemories.ui.component.PhotoThumbnail
 import com.recallingmemories.ui.component.MonthSelector
 import com.recallingmemories.ui.component.RecordHeader
-import com.recallingmemories.ui.component.StatChip
+import com.recallingmemories.ui.component.rememberMarkdownText
 import com.recallingmemories.ui.component.recappBackground
 import com.recallingmemories.ui.theme.AppRadius
 import com.recallingmemories.ui.theme.AppSpacing
@@ -221,31 +222,7 @@ fun TimelineScreen(
                 .fillMaxSize()
                 .padding(horizontal = AppSpacing.lg)
         ) {
-            // 统计栏
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                StatChip(
-                    number = "${stats.monthCount}",
-                    label = "当月记录",
-                    modifier = Modifier.weight(1f)
-                )
-                StatChip(
-                    number = "${stats.activeDays}",
-                    label = "记录天数",
-                    modifier = Modifier.weight(1f)
-                )
-                StatChip(
-                    number = "${stats.tagCount}",
-                    label = "标签种类",
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // 月份选择器
+            // 月份抬头（衬线大字 + 右侧翻月箭头），下面一行安静的本月统计
             val canGoNext = selectedYear < now.first || (selectedYear == now.first && selectedMonth < now.second)
             MonthSelector(
                 year = selectedYear,
@@ -271,12 +248,28 @@ fun TimelineScreen(
                 }
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 2.dp, top = 2.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "本月 ${stats.monthCount} 条 · 记录 ${stats.activeDays} 天 · ${stats.tagCount} 种标签",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
 
             if (allMemories.isEmpty()) {
                 EmptyStateView(
-                    icon = Icons.Default.Edit,
-                    title = if (isCurrentMonth) "本月还没有记忆" else "${selectedMonth}月还没有记忆",
+                    icon = Icons.Outlined.Edit,
+                    title = "还没有留下记忆",
                     message = "把第一个想法、第一张照片、第一个地点留下来。",
                     primaryActionLabel = "记录第一条",
                     onPrimaryAction = onRecordClick,
@@ -287,6 +280,7 @@ fun TimelineScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(top = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     if (monthEmpty) {
@@ -298,44 +292,34 @@ fun TimelineScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 24.dp),
+                                    .padding(top = 20.dp, bottom = 24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(AppRadius.largeCard),
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                                    contentColor = MaterialTheme.colorScheme.primary
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(64.dp)
-                                            .padding(16.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Edit,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(28.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(14.dp))
+                                Icon(
+                                    imageVector = Icons.Outlined.Edit,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(36.dp)
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
                                 Text(
                                     text = if (isCurrentMonth) "本月还没有记忆" else "${selectedMonth}月还没有记忆",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.onBackground,
                                     textAlign = TextAlign.Center
                                 )
-                                Spacer(modifier = Modifier.height(6.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
                                 Text(
                                     text = "把第一个想法、第一张照片、第一个地点留下来。",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
                                 )
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Button(onClick = onRecordClick) {
+                                Spacer(modifier = Modifier.height(20.dp))
+                                Button(
+                                    onClick = onRecordClick,
+                                    shape = RoundedCornerShape(AppRadius.chip)
+                                ) {
                                     Text("记录第一条")
                                 }
                                 if (jumpTarget != null) {
@@ -561,18 +545,25 @@ private fun DayFilterBanner(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(AppRadius.card),
-        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-        contentColor = MaterialTheme.colorScheme.primary
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "仅看 ${month}月${day}日 · ${count} 条记录",
-                fontSize = 13.sp,
+                style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f)
             )
@@ -580,7 +571,7 @@ private fun DayFilterBanner(
                 Text(
                     text = "查看整月",
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.Medium
                 )
             }
         }
@@ -595,33 +586,32 @@ private fun TimelineGroupHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 14.dp, bottom = 14.dp),
+            .padding(top = 22.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(15.dp)
+                .size(6.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.primary)
         )
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = title,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface
         )
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = "$count 条",
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .background(
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
-                    shape = RoundedCornerShape(100.dp)
-                )
-                .padding(horizontal = 10.dp, vertical = 2.dp)
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant
         )
     }
 }
@@ -632,17 +622,14 @@ private fun TimelineRecordCard(
     memory: Memory,
     onClick: () -> Unit
 ) {
-    ElevatedCard(
+    Surface(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 7.dp)
-            .padding(bottom = 10.dp),
+            .padding(bottom = 12.dp),
         shape = RoundedCornerShape(AppRadius.card),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
-        ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp)
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier.padding(16.dp)
@@ -652,25 +639,27 @@ private fun TimelineRecordCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
-                )
-                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = timeFormat.format(memory.createdAt),
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (memory.isFavorite) {
                     Spacer(modifier = Modifier.width(6.dp))
                     Icon(
-                        imageVector = Icons.Default.Star,
+                        imageVector = Icons.Outlined.Star,
                         contentDescription = "已收藏",
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(13.dp)
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                memory.moodTag?.let { mood ->
+                    Text(
+                        text = mood,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
@@ -681,7 +670,7 @@ private fun TimelineRecordCard(
             if (cover != null) {
                 val coverFile = remember(cover.path) { AttachmentStore.resolveFile(cover.path) }
                 if (coverFile.exists()) {
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     PhotoThumbnail(
                         path = cover.path,
                         thumbnailPath = cover.thumbnailPath,
@@ -689,19 +678,18 @@ private fun TimelineRecordCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(156.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(10.dp))
                     )
                 }
             }
 
             if (memory.text.isNotBlank()) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = memory.text,
-                    fontSize = 14.sp,
-                    lineHeight = 22.sp,
+                    text = rememberMarkdownText(memory.text),
+                    style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 3,
+                    maxLines = 4,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -710,75 +698,45 @@ private fun TimelineRecordCard(
                 Spacer(modifier = Modifier.height(10.dp))
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     memory.tags.take(3).forEach { tag ->
                         Text(
-                            text = tag,
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .background(
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                                    shape = RoundedCornerShape(100.dp)
-                                )
-                                .padding(horizontal = 10.dp, vertical = 3.dp)
+                            text = "#$tag",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val location = memory.locationName
-                val peopleText = if (memory.people.isNotEmpty()) {
-                    val names = memory.people.take(3).joinToString("、") { it.name }
-                    if (memory.people.size > 3) "$names 等${memory.people.size}人" else names
-                } else {
-                    null
-                }
-                if (location != null || peopleText != null) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = if (location != null) Icons.Default.LocationOn else Icons.Default.People,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(11.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = listOfNotNull(location, peopleText).joinToString(" · "),
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                } else {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-
-                memory.moodTag?.let { mood ->
+            val location = memory.locationName
+            val peopleText = if (memory.people.isNotEmpty()) {
+                val names = memory.people.take(3).joinToString("、") { it.name }
+                if (memory.people.size > 3) "$names 等${memory.people.size}人" else names
+            } else {
+                null
+            }
+            if (location != null || peopleText != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (location != null) Icons.Outlined.LocationOn else Icons.Outlined.People,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = mood,
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .padding(start = 8.dp)
-                            .background(
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                                shape = RoundedCornerShape(100.dp)
-                            )
-                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                        text = listOfNotNull(location, peopleText).joinToString(" · "),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

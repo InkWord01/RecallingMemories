@@ -1,26 +1,23 @@
 package com.recallingmemories.ui.component
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccessTime
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -34,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,6 +56,10 @@ private fun localDateToUtcMillis(timestamp: Long): Long {
     }.timeInMillis
 }
 
+/**
+ * 记录页的日期抬头：像手账页眉一样，左边衬线大字「12月26日」+ 星期，下一行年份与农历；
+ * 右边衬线时间「11:40」与「此刻」文字按钮。整张卡片点击可改日期与时间。
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DateTimeCard(
@@ -75,10 +77,8 @@ fun DateTimeCard(
     val month = calendar.get(Calendar.MONTH) + 1
     val day = calendar.get(Calendar.DAY_OF_MONTH)
 
-    val dateFormat = SimpleDateFormat("yyyy年M月d日", Locale.CHINA)
     val weekdayFormat = SimpleDateFormat("EEEE", Locale.CHINA)
     val timeFormat = SimpleDateFormat("HH:mm", Locale.CHINA)
-    val date = dateFormat.format(Date(selectedTimestamp))
     val weekday = weekdayFormat.format(Date(selectedTimestamp))
     val time = timeFormat.format(Date(selectedTimestamp))
 
@@ -88,96 +88,79 @@ fun DateTimeCard(
         ""
     }
 
-    ElevatedCard(
+    val subLine = listOfNotNull(
+        "${year}年",
+        lunarText.takeIf { it.isNotBlank() }?.let { "农历 $it" }
+    ).joinToString(" · ")
+
+    val dateShape = RoundedCornerShape(AppRadius.card)
+
+    Surface(
         modifier = modifier
             .fillMaxWidth()
             .clickable { showDatePicker = true },
-        shape = RoundedCornerShape(AppRadius.card),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
-        ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 0.dp)
+        shape = dateShape,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .background(
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                        shape = RoundedCornerShape(12.dp)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.AccessTime,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            androidx.compose.foundation.layout.Column(
-                modifier = Modifier.weight(1f)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
-                ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        text = date,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
+                        text = "${month}月${day}日",
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 24.sp,
+                        lineHeight = 30.sp,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = time,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
+                        text = weekday,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 4.dp)
                     )
                 }
-                val subLine = listOfNotNull(
-                    weekday,
-                    lunarText.takeIf { it.isNotBlank() }?.let { "农历 $it" }
-                ).joinToString(" · ")
                 Text(
                     text = subLine,
-                    fontSize = 11.sp,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 2.dp)
                 )
             }
 
-            // 一键恢复当前时间，减少进入日期/时间选择器的操作。
-            TextButton(
-                onClick = {
-                    val now = System.currentTimeMillis()
-                    selectedTimestamp = now
-                    onTimestampChanged(now)
-                },
-                modifier = Modifier.height(44.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)
-            ) {
+            Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = "此刻",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
+                    text = time,
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 24.sp,
+                    lineHeight = 30.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurface
                 )
+                TextButton(
+                    onClick = {
+                        val now = System.currentTimeMillis()
+                        selectedTimestamp = now
+                        onTimestampChanged(now)
+                    },
+                    modifier = Modifier.heightIn(min = 36.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                ) {
+                    Text(
+                        text = "此刻",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
-
-            Icon(
-                imageVector = Icons.Default.ChevronRight,
-                contentDescription = "修改时间",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(12.dp)
-            )
         }
     }
 

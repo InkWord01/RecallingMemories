@@ -317,7 +317,7 @@ fun CloudSyncSettingsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "手动同步到你自己的 WebDAV（坚果云 / Nextcloud / 自建均可）：上传前在本机用同步口令做 AES-256-GCM 加密，服务器只保存密文，口令不上传也不保存。关闭开关后不会发起任何网络请求。",
+                    text = "手动同步到你自己的 WebDAV（坚果云 / Nextcloud / 自建均可）：上传前在本机用同步口令做 AES-256-GCM 加密，服务器只保存密文，口令不上传也不保存。关闭开关后不会发起云同步网络请求。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -326,7 +326,7 @@ fun CloudSyncSettingsScreen(
             Spacer(modifier = Modifier.height(8.dp))
             SettingToggleItem(
                 title = "启用云同步",
-                subtitle = if (syncEnabled) "已开启：仅在你点击按钮时访问 WebDAV" else "已关闭：不发起任何网络请求",
+                subtitle = if (syncEnabled) "已开启：仅在你点击按钮时访问 WebDAV" else "已关闭：不发起云同步网络请求",
                 checked = syncEnabled,
                 onCheckedChange = {
                     syncEnabled = it
@@ -530,7 +530,7 @@ fun CloudSyncSettingsScreen(
             // 隐私说明 Section
             SectionHeader(title = "隐私说明")
             Text(
-                text = "您的记忆与附件默认只保存在本机，应用不会主动上传。只有你开启「启用云同步」并点击上传/下载时才会访问你配置的 WebDAV；关闭开关后不会发起任何网络请求。WebDAV 应用密码使用 Android Keystore 加密保存在本机，同步口令仅用于本次端到端加密、不落盘。自动备份仅写入你通过系统文件夹选择器指定的目录，备份文件同样使用 AES-256-GCM 加密，自动备份口令加密保存在本机。安装包已关闭 Android 系统自动云备份。",
+                text = "您的记忆与附件默认只保存在本机，应用不会主动上传。只有你开启「启用云同步」并点击上传/下载时才会访问你配置的 WebDAV；关闭开关后不会发起云同步网络请求。WebDAV 应用密码使用 Android Keystore 加密保存在本机，同步口令仅用于本次端到端加密、不落盘。自动备份仅写入你通过系统文件夹选择器指定的目录，备份文件同样使用 AES-256-GCM 加密，自动备份口令加密保存在本机。安装包已关闭 Android 系统自动云备份。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)

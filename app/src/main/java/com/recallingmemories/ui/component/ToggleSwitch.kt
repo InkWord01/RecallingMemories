@@ -18,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import com.recallingmemories.ui.theme.NightGoldPrimary
 
 @Composable
 fun ToggleSwitch(
@@ -28,7 +27,7 @@ fun ToggleSwitch(
 ) {
     val trackColor by animateColorAsState(
         targetValue = if (checked) {
-            NightGoldPrimary.copy(alpha = 0.25f)
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
         } else {
             MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
         },
@@ -41,7 +40,7 @@ fun ToggleSwitch(
     )
 
     val knobColor by animateColorAsState(
-        targetValue = if (checked) NightGoldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        targetValue = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         label = "knobColor"
     )
 

@@ -94,6 +94,7 @@ import com.recallingmemories.domain.model.SearchFilters
 import com.recallingmemories.domain.model.SearchSortOrder
 import com.recallingmemories.domain.model.WeatherOption
 import com.recallingmemories.domain.model.WeatherOptions
+import com.recallingmemories.domain.usecase.MarkdownFormat
 import com.recallingmemories.domain.usecase.SearchHighlightPolicy
 import com.recallingmemories.domain.usecase.SearchSelectionPolicy
 import com.recallingmemories.service.AttachmentStore
@@ -1036,7 +1037,7 @@ private fun SearchResultRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = highlightKeyword(
-                    text = memory.text.ifEmpty { "无文字内容" },
+                    text = MarkdownFormat.plainText(memory.text).ifEmpty { "无文字内容" },
                     keyword = keyword,
                     highlightColor = MaterialTheme.colorScheme.primary,
                     highlightBackground = MaterialTheme.colorScheme.primaryContainer

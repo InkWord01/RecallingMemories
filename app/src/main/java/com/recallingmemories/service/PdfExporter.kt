@@ -21,6 +21,7 @@ import com.recallingmemories.domain.model.ExportContentOptions
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.model.WeatherOptions
 import com.recallingmemories.domain.usecase.ExportPolicy
+import com.recallingmemories.domain.usecase.MarkdownFormat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -216,7 +217,7 @@ class PdfExporter @Inject constructor(
                 cursorY += 20f
 
                 val bodyLines = wrapText(
-                    memory.text.ifBlank { "无文字内容" },
+                    memory.text.let(MarkdownFormat::plainText).ifBlank { "无文字内容" },
                     bodyPaint,
                     CONTENT_WIDTH
                 )

@@ -7,15 +7,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 enum class AppTheme(val displayName: String, val description: String) {
-    FRESH("小清新", "清新淡雅，舒适自然"),
-    WARM("暖阳", "温暖柔和，如沐春风"),
-    SAKURA("樱花粉", "浪漫粉嫩，甜美可人"),
-    MINT("薄荷绿", "清爽自然，生机盎然"),
-    NIGHT("深邃夜", "沉浸深邃，专注创作"),
-    GLACIER("冰川蓝", "冷静理智，清澈透明"),
-    CHOCO("巧克力", "醇厚温暖，复古优雅"),
-    SUNSET("日落橙", "热情活力，充满能量"),
-    NIGHT_GOLD("暗夜金", "深邃金色，沉稳典雅")
+    FRESH("纸墨", "暖纸墨色，琥珀点睛"),
+    WARM("暖阳", "陶土暖橙，温润纸面"),
+    SAKURA("樱花粉", "梅子玫瑰，柔和纸面"),
+    MINT("薄荷绿", "松烟墨绿，清透纸面"),
+    NIGHT("深邃夜", "墨蓝夜色，沉静专注"),
+    GLACIER("冰川蓝", "钢蓝清冷，纸面利落"),
+    CHOCO("巧克力", "可可棕调，复古纸感"),
+    SUNSET("日落橙", "余烬暖橙，纸上黄昏"),
+    NIGHT_GOLD("暗夜金", "暖黑纸面，金色点睛")
 }
 
 /** 当前主题是否为深色主题，用于决定状态栏/导航栏图标的明暗。 */

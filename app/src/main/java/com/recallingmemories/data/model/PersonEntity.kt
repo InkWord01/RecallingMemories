@@ -9,6 +9,8 @@ data class PersonEntity(
     @PrimaryKey
     val id: String = UUID.randomUUID().toString(),
     val name: String = "",
+    /** 手机号，可从本机通讯录导入或手动填写，可选。 */
+    val phone: String? = null,
     val contactIdentifier: String? = null,
     val avatarPath: String? = null,
     /** 关系标签，如：家人、朋友、同事，也允许自定义文本。 */

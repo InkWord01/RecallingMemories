@@ -23,6 +23,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.recallingmemories.MainActivity
+import com.recallingmemories.domain.usecase.MarkdownFormat
 import com.recallingmemories.domain.usecase.WidgetContentPolicy
 
 class OnThisDayWidget : GlanceAppWidget() {
@@ -84,7 +85,7 @@ class OnThisDayWidget : GlanceAppWidget() {
                         modifier = GlanceModifier.padding(top = 4)
                     )
                     Text(
-                        text = memory.text.ifEmpty { "无文字内容" },
+                        text = MarkdownFormat.plainText(memory.text).ifEmpty { "无文字内容" },
                         maxLines = 2,
                         style = TextStyle(
                             color = ColorProvider(Color.White)

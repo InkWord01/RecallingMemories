@@ -41,6 +41,7 @@ import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.ui.component.PhotoThumbnail
+import com.recallingmemories.ui.component.rememberMarkdownText
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -107,7 +108,7 @@ fun TimelineDetailSheet(
 
             if (memory.text.isNotBlank()) {
                 Text(
-                    text = memory.text,
+                    text = rememberMarkdownText(memory.text),
                     fontSize = 15.sp,
                     lineHeight = 28.sp,
                     color = MaterialTheme.colorScheme.onSurface,
