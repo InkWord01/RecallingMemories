@@ -6,7 +6,8 @@ package com.recallingmemories.domain.usecase
  * - `*文字*` 斜体；
  * - 行首 `- ` 在展示时画成圆点 `• `。
  *
- * 约定：标记跨行无效，粗体优先于斜体匹配，空内容（如 `****`）不视为已格式化。
+ * 约定：标记跨行无效，粗体优先于斜体匹配；空标记对（`****` / `**`）不产生样式，
+ * 但会在展示文本中隐藏，只在光标位于其中时让对应按钮高亮。
  * 这里只做纯文本解析与选区切换，不依赖 Compose，便于单测。
  */
 object MarkdownFormat {
@@ -48,10 +49,22 @@ object MarkdownFormat {
         val selectionEnd: Int
     )
 
-    // 先匹配粗体，再匹配斜体；内容不允许含 * 或换行，避免把连续星号串误配对成样式。
-    private val INLINE_PATTERN = Regex(
-        "(?<!\\*)\\*\\*(?!\\*)([^*\\n]+?)\\*\\*(?!\\*)|(?<!\\*)\\*(?!\\*)([^*\\n]+?)\\*(?!\\*)"
-    )
+    private data class Token(val isStars: Boolean, val start: Int, val end: Int)
+
+    private fun tokenize(line: String): List<Token> {
+        val tokens = mutableListOf<Token>()
+        var cursor = 0
+        while (cursor < line.length) {
+            val start = cursor
+            if (line[cursor] == '*') {
+                while (cursor < line.length && line[cursor] == '*') cursor++
+            } else {
+                while (cursor < line.length && line[cursor] != '*') cursor++
+            }
+            tokens.add(Token(line[start] == '*', start, cursor))
+        }
+        return tokens
+    }
 
     fun parse(raw: String): Parsed {
         val hidden = BooleanArray(raw.length)
@@ -61,20 +74,7 @@ object MarkdownFormat {
         while (lineStart <= raw.length) {
             val nextBreak = raw.indexOf('\n', lineStart)
             val lineEnd = if (nextBreak < 0) raw.length else nextBreak
-            val line = raw.substring(lineStart, lineEnd)
-            INLINE_PATTERN.findAll(line).forEach { match ->
-                val boldGroup = match.groups[1]
-                val italicGroup = match.groups[2]
-                val contentGroup = boldGroup ?: italicGroup ?: return@forEach
-                if (contentGroup.value.isEmpty()) return@forEach
-                val style = if (boldGroup != null) InlineStyle.BOLD else InlineStyle.ITALIC
-                val contentStart = lineStart + contentGroup.range.first
-                val contentEndExclusive = lineStart + contentGroup.range.last + 1
-                val markerLength = style.marker.length
-                for (index in contentStart - markerLength until contentStart) hidden[index] = true
-                for (index in contentEndExclusive until contentEndExclusive + markerLength) hidden[index] = true
-                rawSpans.add(StyleSpan(style, contentStart, contentEndExclusive))
-            }
+            parseLine(raw.substring(lineStart, lineEnd), lineStart, hidden, rawSpans)
             if (nextBreak < 0) break
             lineStart = nextBreak + 1
         }
@@ -95,11 +95,31 @@ object MarkdownFormat {
         val displayLength = displayBuilder.length
         rawToDisplay[raw.length] = displayLength
 
+        val emptySpans = rawSpans.filter { it.rawStart == it.rawEndExclusive }
         val displayToRaw = IntArray(displayLength + 1)
-        for (displayIndex in 0 until displayLength) {
-            displayToRaw[displayIndex] = displayToRawKeep[displayIndex]
+        if (displayLength == 0) {
+            // 只有被隐藏的空标记对：把展示区唯一的光标位置映射到标记对中间。
+            displayToRaw[0] = raw.length / 2
+        } else {
+            val firstVisibleRaw = displayToRawKeep[0]
+            // 行首若紧跟空标记对，点按开头时直接进入这对标记中间。
+            displayToRaw[0] = emptySpans.lastOrNull { it.rawStart <= firstVisibleRaw }?.rawStart
+                ?: firstVisibleRaw
+            for (displayIndex in 1 until displayLength) {
+                // 行中落在下一可见字符之前（若前一段有闭标记则自动跳过）；
+                // 若两者之间夹着空标记对，则直接进入标记对中间。
+                val previousRaw = displayToRawKeep[displayIndex - 1]
+                val nextRaw = displayToRawKeep[displayIndex]
+                displayToRaw[displayIndex] = emptySpans
+                    .firstOrNull { it.rawStart in (previousRaw + 1) until nextRaw }
+                    ?.rawStart ?: nextRaw
+            }
+            // 末尾落在最后一个可见字符之后、闭标记之前，继续输入时仍是同一段样式。
+            val endCandidate = (displayToRawKeep[displayLength - 1] + 1).coerceAtMost(raw.length)
+            // 若末尾跟着空标记对，则进入标记对中间。
+            displayToRaw[displayLength] = emptySpans.firstOrNull { it.rawStart >= endCandidate }?.rawStart
+                ?: endCandidate
         }
-        displayToRaw[displayLength] = raw.length
 
         val boldRanges = mutableListOf<IntRange>()
         val italicRanges = mutableListOf<IntRange>()
@@ -123,6 +143,96 @@ object MarkdownFormat {
             rawToDisplay = rawToDisplay,
             displayToRaw = displayToRaw
         )
+    }
+
+    /**
+     * 解析单行：星号连续段（token）之间交替出现文字段，
+     * 一段文字两侧的星号段可拆成「前一段的闭标记 + 后一段的开标记」，
+     * 因此支持 `**粗体***斜体*`、`*斜体***粗体**` 这类相邻样式。
+     * 无法闭合的双星号当作空斜体标记对隐藏；单个未配对星号与 3 枚以上的星号串保留为普通字符。
+     */
+    private fun parseLine(
+        line: String,
+        lineStart: Int,
+        hidden: BooleanArray,
+        rawSpans: MutableList<StyleSpan>
+    ) {
+        val tokens = tokenize(line)
+        var openStyle: InlineStyle? = null
+        var openMarkerStart = 0
+        var openContentStart = 0
+        var openContentEnd = 0
+
+        fun hideRange(start: Int, length: Int) {
+            for (offset in 0 until length) {
+                val index = start + offset
+                if (index in hidden.indices) hidden[index] = true
+            }
+        }
+
+        fun rollbackUnclosed() {
+            val style = openStyle ?: return
+            if (style == InlineStyle.BOLD) {
+                // 未闭合的 ** 视为点按 I 留下的空斜体标记对，隐藏并把光标位置留在中间。
+                hideRange(openMarkerStart, 2)
+                val middle = openMarkerStart + 1
+                rawSpans.add(StyleSpan(InlineStyle.ITALIC, middle, middle))
+            }
+            // 单个未闭合的 * 保留为普通字符。
+            openStyle = null
+        }
+
+        for (tokenIndex in tokens.indices) {
+            val token = tokens[tokenIndex]
+            if (!token.isStars) continue
+            var remaining = token.end - token.start
+            var remainingStart = token.start
+
+            if (openStyle != null) {
+                val style = openStyle!!
+                val markerLength = style.marker.length
+                if (remaining >= markerLength) {
+                    val closerStart = lineStart + remainingStart
+                    hideRange(openMarkerStart, markerLength)
+                    hideRange(closerStart, markerLength)
+                    rawSpans.add(StyleSpan(style, openContentStart, openContentEnd))
+                    openStyle = null
+                    remaining -= markerLength
+                    remainingStart += markerLength
+                } else {
+                    rollbackUnclosed()
+                }
+            }
+
+            if (openStyle != null || remaining <= 0) continue
+            val hasFollowingText = tokenIndex + 1 < tokens.size && !tokens[tokenIndex + 1].isStars
+            if (hasFollowingText) {
+                when (remaining) {
+                    1, 2 -> {
+                        openStyle = if (remaining == 1) InlineStyle.ITALIC else InlineStyle.BOLD
+                        openMarkerStart = lineStart + remainingStart
+                        openContentStart = lineStart + tokens[tokenIndex + 1].start
+                        openContentEnd = lineStart + tokens[tokenIndex + 1].end
+                    }
+                    // 3 枚及以上的星号串（如纯星号串）保留为普通字符，避免误配对。
+                }
+            } else {
+                val globalStart = lineStart + remainingStart
+                when (remaining) {
+                    4 -> {
+                        hideRange(globalStart, 4)
+                        val middle = globalStart + 2
+                        rawSpans.add(StyleSpan(InlineStyle.BOLD, middle, middle))
+                    }
+                    2 -> {
+                        hideRange(globalStart, 2)
+                        val middle = globalStart + 1
+                        rawSpans.add(StyleSpan(InlineStyle.ITALIC, middle, middle))
+                    }
+                }
+            }
+        }
+        if (openStyle != null) rollbackUnclosed()
     }
 
     /** 去掉标记后的纯文本，用于草稿摘要、分享等不需要样式的场景。 */
@@ -207,8 +317,17 @@ object MarkdownFormat {
         }
 
         val inserted = marker + marker
-        val newText = text.substring(0, cursor) + inserted + text.substring(cursor)
-        val newCursor = cursor + markerLength
+        // 光标贴着另一种样式的边界时，把新空标记对放到那段样式之后，避免两组标记粘连破坏解析。
+        val neighboringSpan = parsed.spans.firstOrNull { span ->
+            span.style != style && (cursor == span.rawEndExclusive || cursor == span.rawStart)
+        }
+        val insertAt = if (neighboringSpan != null) {
+            neighboringSpan.rawEndExclusive + neighboringSpan.style.marker.length
+        } else {
+            cursor
+        }
+        val newText = text.substring(0, insertAt) + inserted + text.substring(insertAt)
+        val newCursor = insertAt + markerLength
         return ToggleResult(newText, newCursor, newCursor)
     }
 
