@@ -832,6 +832,12 @@ class PdfExporter @Inject constructor(
         val parts = buildList {
             WeatherOptions.fromCode(memory.weatherIcon)?.let { add("天气：${it.label}") }
             memory.moodTag?.takeIf { it.isNotBlank() }?.let { add(it) }
+            memory.music?.let { music ->
+                val line = listOf(music.title, music.artist)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" - ")
+                if (line.isNotBlank()) add("背景音乐：$line")
+            }
             memory.locationName?.takeIf { it.isNotBlank() }?.let { add("地点：$it") }
             if (memory.people.isNotEmpty()) {
                 add("人物：" + memory.people.joinToString("、") { it.name })

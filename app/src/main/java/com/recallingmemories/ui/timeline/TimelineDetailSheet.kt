@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -149,6 +150,12 @@ fun TimelineDetailSheet(
             val metaItems = buildList {
                 memory.locationName?.let { add(("location" to it)) }
                 memory.moodTag?.let { add(("mood" to it)) }
+                memory.music?.let { music ->
+                    val line = listOf(music.title.trim(), music.artist.trim())
+                        .filter { it.isNotEmpty() }
+                        .joinToString(" - ")
+                    if (line.isNotEmpty()) add(("music" to line))
+                }
                 if (memory.people.isNotEmpty()) {
                     val names = memory.people.take(3).joinToString("、") { it.name }
                     val suffix = if (memory.people.size > 3) " 等${memory.people.size}人" else ""
@@ -168,6 +175,7 @@ fun TimelineDetailSheet(
                             val icon = when (type) {
                                 "location" -> Icons.Default.LocationOn
                                 "mood" -> Icons.Default.Favorite
+                                "music" -> Icons.Outlined.MusicNote
                                 else -> Icons.Default.People
                             }
                             Icon(

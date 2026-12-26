@@ -117,6 +117,19 @@ class JsonExporter @Inject constructor() {
         appendLine("$indent  \"createdAt\": ${jsonString(isoFormat.format(memory.createdAt))},")
         appendLine("$indent  \"createdAtMillis\": ${memory.createdAt.time},")
         appendLine("$indent  \"moodTag\": ${nullableJsonString(memory.moodTag)},")
+        val music = memory.music?.let { m ->
+            buildString {
+                append("{")
+                append("\"title\": ${jsonString(m.title)}, ")
+                append("\"artist\": ${jsonString(m.artist)}, ")
+                append("\"album\": ${nullableJsonString(m.album)}, ")
+                append("\"platform\": ${jsonString(m.platform.raw)}, ")
+                append("\"trackId\": ${nullableJsonString(m.trackId)}, ")
+                append("\"sourceKind\": ${jsonString(m.sourceKind.raw)}")
+                append("}")
+            }
+        }
+        appendLine("$indent  \"music\": ${music ?: "null"},")
         val weather = WeatherOptions.fromCode(memory.weatherIcon)?.let { option ->
             buildString {
                 append("{")

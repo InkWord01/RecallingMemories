@@ -7,6 +7,7 @@ import com.recallingmemories.domain.model.WeatherOptions
 data class MemoryCardSummary(
     val weatherText: String? = null,
     val moodText: String? = null,
+    val musicText: String? = null,
     val isFavorite: Boolean = false,
     val locationText: String? = null,
     val peopleText: String? = null,
@@ -16,6 +17,7 @@ data class MemoryCardSummary(
     val hasMeta: Boolean
         get() = locationText != null ||
             peopleText != null ||
+            musicText != null ||
             visibleTags.isNotEmpty() ||
             attachmentLabel != null
 }
@@ -35,6 +37,12 @@ object MemoryCardPolicy {
         return MemoryCardSummary(
             weatherText = WeatherOptions.displayText(memory.weatherIcon),
             moodText = memory.moodTag?.trim()?.takeIf { it.isNotEmpty() },
+            musicText = memory.music?.let { music ->
+                listOf(music.title.trim(), music.artist.trim())
+                    .filter { it.isNotEmpty() }
+                    .joinToString(" - ")
+                    .takeIf { it.isNotEmpty() }
+            },
             isFavorite = memory.isFavorite,
             locationText = memory.locationName?.trim()?.takeIf { it.isNotEmpty() },
             peopleText = peopleText,

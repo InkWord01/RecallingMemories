@@ -497,7 +497,7 @@ private fun AttachmentBlock(
             MetaLabel("附件")
             if (attachments.isEmpty()) {
                 Text(
-                    text = "照片、语音或视频",
+                    text = "照片、录音、视频或听写",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -544,7 +544,7 @@ private fun AttachmentBlock(
             )
             CompactAttachmentAction(
                 icon = Icons.Outlined.Mic,
-                title = "语音",
+                title = "转文字",
                 onClick = onSpeechClick,
                 modifier = Modifier.weight(1f)
             )

@@ -31,8 +31,8 @@ android {
         applicationId = "com.recallingmemories"
         minSdk = 26
         targetSdk = 35
-        versionCode = 92
-        versionName = "0.1.91"
+        versionCode = 100
+        versionName = "0.2.0"
 
         manifestPlaceholders["AMAP_API_KEY"] = amapApiKey
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -75,6 +75,20 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    packaging {
+        jniLibs {
+            // Vosk/JNA 仅保留 64 位 ABI（arm64-v8a 真机 + x86_64 模拟器），
+            // 去掉已淘汰的 32 位 / MIPS 库，避免 APK 无谓膨胀。
+            excludes += listOf(
+                "lib/mips/**",
+                "lib/mips64/**",
+                "lib/armeabi/**",
+                "lib/armeabi-v7a/**",
+                "lib/x86/**"
+            )
+        }
     }
 }
 
@@ -143,6 +157,10 @@ dependencies {
 
     // Gson
     implementation(libs.gson)
+
+    // 纯离线中文语音识别：Vosk 0.3.75 + JNA（本地 AAR，模型随 assets 打包，不联网、不依赖系统语音服务）
+    implementation(files("libs/vosk-android-0.3.75.aar"))
+    implementation(files("libs/jna-5.18.1.aar"))
 
     // Unit tests
     testImplementation("junit:junit:4.13.2")

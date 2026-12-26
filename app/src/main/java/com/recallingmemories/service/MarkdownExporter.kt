@@ -77,6 +77,16 @@ class MarkdownExporter @Inject constructor() {
                     sb.appendLine("- 视频：${videos.size} 段$durationNote")
                 }
 
+                memory.music?.let { music ->
+                    val line = listOf(music.title, music.artist)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" - ")
+                    val platform = music.platform
+                        .takeIf { it != com.recallingmemories.domain.model.MusicPlatform.MANUAL }
+                        ?.label
+                    sb.appendLine("- 背景音乐：$line" + (platform?.let { "（$it）" } ?: ""))
+                }
+
                 memory.moodTag?.let {
                     sb.appendLine("- 心情：$it")
                 }

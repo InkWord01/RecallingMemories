@@ -2,6 +2,7 @@ package com.recallingmemories.domain.usecase
 
 import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.Memory
+import com.recallingmemories.domain.model.MemoryMusic
 import com.recallingmemories.domain.model.Person
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -66,5 +67,26 @@ class MemoryCardPolicyTest {
         assertFalse(summary.isFavorite)
         assertTrue(summary.visibleTags.isEmpty())
         assertFalse(summary.hasMeta)
+    }
+
+    @Test
+    fun summarize_musicIsShownAsMetaChipTextAndBlankArtistIsOmitted() {
+        val withArtist = MemoryCardPolicy.summarize(
+            Memory(
+                text = "正文",
+                music = MemoryMusic(title = " 晴天 ", artist = " 周杰伦 ")
+            )
+        )
+        assertEquals("晴天 - 周杰伦", withArtist.musicText)
+        assertTrue(withArtist.hasMeta)
+
+        val titleOnly = MemoryCardPolicy.summarize(
+            Memory(
+                text = "正文",
+                music = MemoryMusic(title = "旅行的意义", artist = "  ")
+            )
+        )
+        assertEquals("旅行的意义", titleOnly.musicText)
+        assertTrue(titleOnly.hasMeta)
     }
 }

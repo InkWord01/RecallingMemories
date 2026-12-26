@@ -14,6 +14,7 @@ data class Memory(
     val moodTag: String? = null,
     val tags: List<String> = emptyList(),
     val isFavorite: Boolean = false,
+    val music: MemoryMusic? = null,
     val people: List<Person> = emptyList(),
     val attachments: List<Attachment> = emptyList()
 ) {

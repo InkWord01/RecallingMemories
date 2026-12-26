@@ -83,12 +83,14 @@ import coil.compose.AsyncImage
 import com.recallingmemories.domain.mapper.MemoryMapper
 import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.Memory
+import com.recallingmemories.domain.model.MusicPlatform
 import com.recallingmemories.domain.model.Person
 import com.recallingmemories.domain.model.WeatherOptions
 import com.recallingmemories.domain.usecase.AttachmentOrderPolicy
 import com.recallingmemories.domain.usecase.EditHistory
 import com.recallingmemories.domain.usecase.MemoryPlainTextPolicy
 import com.recallingmemories.service.AttachmentStore
+import com.recallingmemories.service.MusicPlatformRegistry
 import com.recallingmemories.service.VideoSupport
 import com.recallingmemories.ui.component.AudioAttachmentItem
 import com.recallingmemories.ui.component.AudioRecordingDialog
@@ -103,6 +105,7 @@ import com.recallingmemories.ui.component.rememberMarkdownText
 import com.recallingmemories.ui.component.WeatherSelector
 import com.recallingmemories.ui.location.MapPickerDialog
 import com.recallingmemories.ui.location.formatCoordinates
+import com.recallingmemories.ui.music.MusicSummaryCard
 import com.recallingmemories.ui.theme.AppRadius
 import java.io.File
 import java.text.SimpleDateFormat
@@ -1054,6 +1057,23 @@ private fun ReadContent(
                 color = MaterialTheme.colorScheme.primary
             )
         }
+    }
+
+    // 背景音乐：展示歌名/歌手/平台或来源，点击联动对应音乐 App 或复制歌名兜底。
+    mem.music?.let { music ->
+        Spacer(modifier = Modifier.height(12.dp))
+        val detailContext = LocalContext.current
+        val musicRegistry = remember(detailContext) { MusicPlatformRegistry(detailContext) }
+        MusicSummaryCard(
+            music = music,
+            actionLabel = if (music.platform == MusicPlatform.MANUAL) "复制歌名" else "去听",
+            onAction = {
+                val message = musicRegistry.openSavedMusic(music)
+                if (message.isNotBlank()) {
+                    Toast.makeText(detailContext, message, Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
     }
 
     // Text content

@@ -14,6 +14,7 @@ import com.recallingmemories.data.repository.MemoryRepository
 import com.recallingmemories.data.repository.PersonRepository
 import com.recallingmemories.domain.mapper.MemoryMapper
 import com.recallingmemories.domain.model.Memory
+import com.recallingmemories.domain.model.MemoryMusic
 import com.recallingmemories.domain.model.SpacetimeAnchor
 import com.recallingmemories.domain.model.WeatherOptions
 import com.recallingmemories.domain.usecase.MentionUsage
@@ -28,7 +29,9 @@ import com.recallingmemories.service.DraftService
 import com.recallingmemories.service.LocationService
 import com.recallingmemories.service.MentionUsageService
 import com.recallingmemories.service.ResolvedLocation
+import com.recallingmemories.service.SpeechPhase
 import com.recallingmemories.service.SpeechService
+import com.recallingmemories.service.SpeechState
 import com.recallingmemories.service.TagSettingsService
 import com.recallingmemories.service.VideoSupport
 import com.recallingmemories.service.WeatherService
@@ -81,6 +84,8 @@ class RecordViewModel @Inject constructor(
     val selectedPeople = mutableStateListOf<PersonEntity>()
     val selectedMood = mutableStateOf<String?>(null)
     val moodScore = mutableFloatStateOf(50f)
+    /** 当前记录可选关联的背景音乐。 */
+    val selectedMusic = mutableStateOf<MemoryMusic?>(null)
     val attachments = mutableStateListOf<AttachmentEntity>()
     val availablePeople = mutableStateListOf<PersonEntity>()
     /** `@人名` 使用统计（使用次数与最近使用时间），用于默认联想排序。 */
@@ -135,9 +140,8 @@ class RecordViewModel @Inject constructor(
     val audioElapsedMs = mutableStateOf(0L)
     private var audioTimerJob: Job? = null
 
-    // 语音聆听状态来自 SpeechService（StateFlow），UI 用 collectAsState 读取。
-    val isRecording: StateFlow<Boolean> get() = speechService.isRecording
-    val speechTranscript: StateFlow<String> get() = speechService.transcript
+    // 纯离线听写状态来自 SpeechService（StateFlow），UI 用 collectAsState 读取。
+    val speechState: StateFlow<SpeechState> get() = speechService.state
 
     /** 用户是否主动修改过时间；自动捕获的当前时间不视为有效草稿内容。 */
     private var anchorEdited = false
@@ -267,6 +271,7 @@ class RecordViewModel @Inject constructor(
 
         selectedMood.value = state.mood
         moodScore.floatValue = state.moodScore
+        selectedMusic.value = state.music
         anchorEdited = state.anchorEdited
 
         spacetimeAnchor.value = state.anchorTimestamp?.let { ts ->
@@ -301,6 +306,7 @@ class RecordViewModel @Inject constructor(
         tags.clear()
         selectedMood.value = null
         moodScore.floatValue = 50f
+        selectedMusic.value = null
         selectedPeople.clear()
         pendingPersonIds = emptyList()
         spacetimeAnchor.value = null
@@ -632,6 +638,19 @@ class RecordViewModel @Inject constructor(
         }
     }
 
+    /** 选择背景音乐（正在播放 / 本地推荐 / 手动选歌），并随草稿自动保存。 */
+    fun setMusic(music: MemoryMusic?) {
+        selectedMusic.value = music
+        persistDraft()
+    }
+
+    fun removeMusic() {
+        if (selectedMusic.value != null) {
+            selectedMusic.value = null
+            persistDraft()
+        }
+    }
+
     fun addTag(tag: String) {
         if (tag.isNotBlank() && !tags.contains(tag)) {
             tags.add(tag)
@@ -807,13 +826,41 @@ class RecordViewModel @Inject constructor(
     }
 
     /**
-     * 启动应用内语音识别（SpeechRecognizer，不依赖外部语音 App，国产机更可用）。
-     * @return true 表示已开始聆听；false 表示设备无可用识别服务。
+     * 启动纯离线听写（Vosk 中文模型，不联网、不依赖系统语音服务）。
+     * 模型首次准备需要几秒，状态通过 [speechState] 反馈，不在主线程阻塞。
+     * @return true 表示已进入准备/聆听；false 表示麦克风正被录音附件占用。
      */
-    fun startListening(): Boolean = speechService.start()
+    fun startListening(onBlocked: (String) -> Unit = {}): Boolean {
+        if (speechService.state.value.isActive) return true
+        if (isAudioRecording.value) {
+            onBlocked("正在录制语音附件，请先结束录音")
+            return false
+        }
+        speechService.start()
+        return true
+    }
 
-    /** 开始录制语音附件；返回 false 表示麦克风被占用或初始化失败。 */
+    /** 结束听写并生成最终文本；UI 消费 resultId 后一次性插入光标（单步撤销）。 */
+    fun finishListening() {
+        speechService.finish()
+    }
+
+    /** 取消听写并丢弃识别结果（不修改已输入文字）。 */
+    fun cancelListening() {
+        speechService.cancel()
+    }
+
+    fun consumeSpeechResult() {
+        speechService.consumeResult()
+    }
+
+    fun dismissSpeechError() {
+        speechService.dismissError()
+    }
+
+    /** 开始录制语音附件；返回 false 表示麦克风被听写占用或初始化失败。 */
     fun startAudioRecording(): Boolean {
+        if (speechService.state.value.isActive) return false
         if (isAudioRecording.value) return true
         val started = audioRecorder.start()
         if (!started) return false
@@ -864,22 +911,10 @@ class RecordViewModel @Inject constructor(
         audioElapsedMs.value = 0L
     }
 
-    /** 停止聆听并释放识别器。 */
-    fun stopListening() {
-        speechService.stop()
-    }
-
-    /** 把当前识别结果追加到草稿文本并清空 transcript。 */
-    fun appendTranscriptToDraft() {
-        val text = speechService.transcript.value
-        if (text.isNotBlank()) appendToDraft(text)
-        speechService.clearTranscript()
-    }
-
     override fun onCleared() {
         super.onCleared()
-        // 避免 SpeechRecognizer/MediaRecorder 泄漏：VM 销毁时停止语音识别与录音。
-        speechService.stop()
+        // 避免 Vosk 麦克风/识别会话与 MediaRecorder 泄漏：VM 销毁时停止听写与录音。
+        speechService.cancel()
         audioTimerJob?.cancel()
         if (audioRecorder.isRecording) audioRecorder.cancel()
         isAudioRecording.value = false
@@ -940,11 +975,6 @@ class RecordViewModel @Inject constructor(
         val combined = if (draftText.value.isEmpty()) text else "${draftText.value} $text"
         draftText.value = limitText(combined)
         persistDraft()
-    }
-
-    /** 清空语音识别结果（UI 已在光标处插入转写文本后调用）。 */
-    fun clearSpeechTranscript() {
-        speechService.clearTranscript()
     }
 
     /**
@@ -1233,7 +1263,8 @@ class RecordViewModel @Inject constructor(
             } else {
                 null
             },
-            anchorEdited = anchorEdited
+            anchorEdited = anchorEdited,
+            music = selectedMusic.value
         )
     }
 
@@ -1289,6 +1320,7 @@ class RecordViewModel @Inject constructor(
         val personIdsSnapshot = selectedPeople.map { it.id }
         val moodSnapshot = selectedMood.value
         val scoreSnapshot = moodScore.floatValue
+        val musicSnapshot = selectedMusic.value
         val anchorSnapshot = spacetimeAnchor.value
         val draftIdSnapshot = currentDraftId.value
 
@@ -1306,7 +1338,8 @@ class RecordViewModel @Inject constructor(
                     longitude = anchorSnapshot?.coordinate?.second,
                     weatherIcon = anchorSnapshot?.weatherIcon,
                     moodTag = derivedMoodTag,
-                    tags = tagsSnapshot
+                    tags = tagsSnapshot,
+                    music = musicSnapshot
                 )
 
                 // 统一走 SaveMemoryUseCase，在单次事务内写入记忆/附件/人物关联。
@@ -1328,6 +1361,7 @@ class RecordViewModel @Inject constructor(
                     selectedPeople.clear()
                     selectedMood.value = null
                     moodScore.floatValue = 50f
+                    selectedMusic.value = null
                     attachments.clear()
                     tags.clear()
                     pendingPersonIds = emptyList()

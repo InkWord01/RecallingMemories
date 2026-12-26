@@ -17,7 +17,7 @@ import com.recallingmemories.data.model.PersonEntity
         AttachmentEntity::class,
         MemoryPersonCrossRef::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -27,7 +27,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun attachmentDao(): AttachmentDao
 
     companion object {
-        const val DB_VERSION = 5
+        const val DB_VERSION = 6
 
         /**
          * v1 → v2：为 memory_person_cross_ref 的 personId / memoryId 建立索引，
@@ -66,6 +66,22 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_4_5: Migration = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `persons` ADD COLUMN `phone` TEXT")
+            }
+        }
+
+        /**
+         * v5 → v6：记忆新增可选背景音乐元数据（歌名/歌手/专辑/来源平台/歌曲 id/封面缓存/来源类型），
+         * 全部可空，旧记录默认没有背景音乐。
+         */
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `memories` ADD COLUMN `musicTitle` TEXT")
+                db.execSQL("ALTER TABLE `memories` ADD COLUMN `musicArtist` TEXT")
+                db.execSQL("ALTER TABLE `memories` ADD COLUMN `musicAlbum` TEXT")
+                db.execSQL("ALTER TABLE `memories` ADD COLUMN `musicPlatform` TEXT")
+                db.execSQL("ALTER TABLE `memories` ADD COLUMN `musicTrackId` TEXT")
+                db.execSQL("ALTER TABLE `memories` ADD COLUMN `musicArtworkPath` TEXT")
+                db.execSQL("ALTER TABLE `memories` ADD COLUMN `musicSourceKind` TEXT")
             }
         }
     }

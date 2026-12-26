@@ -52,6 +52,7 @@ internal fun draftPreviewText(draft: DraftService.DraftRecord): String {
     if (compactText.isNotEmpty()) return compactText
     return when {
         state.attachments.isNotEmpty() -> "（仅附件草稿）"
+        state.music != null -> "背景音乐：${state.music.title}"
         state.tags.isNotEmpty() -> "标签：${state.tags.joinToString("、")}"
         state.mood != null -> "心情：${state.mood}"
         state.personIds.isNotEmpty() -> "记录了人物"

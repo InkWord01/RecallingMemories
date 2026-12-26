@@ -18,5 +18,13 @@ data class MemoryEntity(
     val moodTag: String? = null,
     val tags: String = "",
     /** 是否收藏（置顶展示在时光卡片的星标，并可在搜索中筛选）。 */
-    val isFavorite: Boolean = false
+    val isFavorite: Boolean = false,
+    /** 可选背景音乐元数据（v6 新增，均为可空列，旧记录不受影响）。 */
+    val musicTitle: String? = null,
+    val musicArtist: String? = null,
+    val musicAlbum: String? = null,
+    val musicPlatform: String? = null,
+    val musicTrackId: String? = null,
+    val musicArtworkPath: String? = null,
+    val musicSourceKind: String? = null
 )

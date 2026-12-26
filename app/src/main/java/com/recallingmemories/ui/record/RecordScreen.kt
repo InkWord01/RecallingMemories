@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Redo
 import androidx.compose.material.icons.outlined.Star
@@ -118,6 +119,7 @@ import com.recallingmemories.domain.usecase.RecordTextSnapshot
 import com.recallingmemories.domain.usecase.TagOperations
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.service.PrivacyConsentManager
+import com.recallingmemories.service.SpeechPhase
 import com.recallingmemories.service.VideoSupport
 import com.recallingmemories.ui.component.AddTagBottomSheet
 import com.recallingmemories.ui.component.AudioRecordingDialog
@@ -142,6 +144,8 @@ import com.recallingmemories.ui.location.MapPickerDialog
 import com.recallingmemories.ui.location.formatCoordinates
 import com.recallingmemories.ui.location.hasAnyLocationPermission
 import com.recallingmemories.ui.location.rememberLocationPermissionLauncher
+import com.recallingmemories.ui.music.MusicPickerSheet
+import com.recallingmemories.ui.music.formatSpeechDuration
 import com.recallingmemories.ui.theme.AppRadius
 import com.recallingmemories.ui.theme.AppSpacing
 import kotlinx.coroutines.launch
@@ -171,8 +175,9 @@ fun RecordScreen(
     val selectedPeople = viewModel.selectedPeople
     val selectedMood by viewModel.selectedMood
     val moodScore by viewModel.moodScore
-    val isRecording by viewModel.isRecording.collectAsState()
-    val speechTranscript by viewModel.speechTranscript.collectAsState()
+    val speechState by viewModel.speechState.collectAsState()
+    val selectedMusic = viewModel.selectedMusic.value
+    val isSpeechActive = speechState.phase == SpeechPhase.PREPARING || speechState.phase == SpeechPhase.LISTENING
     val attachments = viewModel.attachments
     val availablePeople = viewModel.availablePeople
     val mentionUsages = viewModel.mentionUsages
@@ -213,8 +218,7 @@ fun RecordScreen(
     var pendingAudioAction by rememberSaveable { mutableStateOf(false) }
     var pendingRecordAction by rememberSaveable { mutableStateOf(false) }
     var showRecordingDialog by rememberSaveable { mutableStateOf(false) }
-    // 语音聆听弹窗：权限授予后打开，识别完成/取消后关闭。
-    var showSpeechDialog by rememberSaveable { mutableStateOf(false) }
+    var showMusicPicker by rememberSaveable { mutableStateOf(false) }
     var showLocationSheet by rememberSaveable { mutableStateOf(false) }
     var showManualLocationDialog by rememberSaveable { mutableStateOf(false) }
     var showLocationPrivacyDialog by rememberSaveable { mutableStateOf(false) }
@@ -247,12 +251,14 @@ fun RecordScreen(
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.cancelListening()
                 viewModel.flushDraftNow()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.cancelListening()
             viewModel.flushDraftNow()
         }
     }
@@ -412,6 +418,20 @@ fun RecordScreen(
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
 
+    // 离线听写完成：把最终文字一次性插入光标位置（作为单步撤销），然后消费结果避免重复插入。
+    LaunchedEffect(speechState.resultId, speechState.phase) {
+        if (speechState.phase == SpeechPhase.COMPLETED && speechState.resultId > 0L) {
+            val transcript = speechState.finalText
+            viewModel.consumeSpeechResult()
+            if (transcript.isNotBlank()) {
+                insertAtCursor(transcript)
+                Toast.makeText(context, "已插入听写内容", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "没听清，再说一次", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     // 一次多选照片，减少选完一张再次点「照片」的重复操作。
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
@@ -526,17 +546,9 @@ fun RecordScreen(
             permissions = listOf(PermissionType.RECORD_AUDIO),
             onAllGranted = {
                 pendingAudioAction = false
-                // 走应用内 SpeechRecognizer（不依赖外部语音 App，国产无 GMS 机器更可用）。
-                // 设备若无可用识别服务，start 返回 false，Toast 提示而非闪退。
-                val started = viewModel.startListening()
-                if (started) {
-                    showSpeechDialog = true
-                } else {
-                    Toast.makeText(
-                        context,
-                        "当前设备无可用语音识别服务，请安装语音输入法后重试",
-                        Toast.LENGTH_LONG
-                    ).show()
+                // 纯离线 Vosk 听写：不依赖系统语音服务，识别状态由 speechState 驱动。
+                viewModel.startListening { message ->
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 }
             },
             onDenied = { pendingAudioAction = false }
@@ -551,7 +563,7 @@ fun RecordScreen(
                 if (viewModel.startAudioRecording()) {
                     showRecordingDialog = true
                 } else {
-                    Toast.makeText(context, "无法开始录音，请检查麦克风是否被其他应用占用", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "无法开始录音：正在听写，或麦克风被其他应用占用", Toast.LENGTH_SHORT).show()
                 }
             },
             onDenied = { pendingRecordAction = false }
@@ -891,7 +903,7 @@ fun RecordScreen(
                             .onFocusChanged { isEditorFocused = it.isFocused },
                         placeholder = {
                             Text(
-                                text = if (isRecording) "聆听中…" else "此刻在想什么",
+                                text = if (isSpeechActive) "正在听写…" else "此刻在想什么",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                 style = MaterialTheme.typography.bodyLarge
                             )
@@ -928,7 +940,82 @@ fun RecordScreen(
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(start = 4.dp)
                         )
-                        Spacer(modifier = Modifier.weight(1f))
+                        Spacer(modifier = Modifier.width(2.dp))
+                        // 背景音乐入口：不新增纵向行，已选歌名在工具条内单行省略；听写中暂不可切换。
+                        Surface(
+                            onClick = {
+                                if (!isSpeechActive) showMusicPicker = true
+                            },
+                            enabled = !isSpeechActive,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .semantics {
+                                    contentDescription = if (selectedMusic != null) {
+                                        "背景音乐：${selectedMusic.title}"
+                                    } else {
+                                        "选择背景音乐"
+                                    }
+                                },
+                            shape = RoundedCornerShape(AppRadius.chip),
+                            color = if (selectedMusic != null) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                            } else {
+                                Color.Transparent
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.MusicNote,
+                                    contentDescription = null,
+                                    tint = if (selectedMusic != null) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                                    },
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Text(
+                                    text = selectedMusic?.title ?: "音乐",
+                                    fontSize = 11.sp,
+                                    color = if (selectedMusic != null) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                if (isSpeechActive) {
+                                    viewModel.finishListening()
+                                } else {
+                                    pendingAudioAction = true
+                                }
+                            },
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Mic,
+                                contentDescription = if (isSpeechActive) "完成听写" else "语音转文字",
+                                tint = if (isSpeechActive) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                                },
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                         IconButton(
                             onClick = { applyInlineFormat(MarkdownFormat.InlineStyle.BOLD) },
                             modifier = Modifier.size(42.dp)
@@ -1039,7 +1126,57 @@ fun RecordScreen(
             shadowElevation = 0.dp
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
+                // 听写出错时保留持久错误条（不靠 Toast 自动消失），可重试或关闭。
+                if (!isSpeechActive && speechState.phase == SpeechPhase.ERROR && !speechState.errorMessage.isNullOrBlank()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.errorContainer
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = speechState.errorMessage.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = {
+                                    viewModel.dismissSpeechError()
+                                    pendingAudioAction = true
+                                },
+                                modifier = Modifier.heightIn(min = 44.dp)
+                            ) {
+                                Text("重试", fontSize = 12.sp)
+                            }
+                            IconButton(
+                                onClick = { viewModel.dismissSpeechError() },
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "关闭听写错误提示",
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
                 HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                if (isSpeechActive) {
+                    SpeechDictationBar(
+                        phase = speechState.phase,
+                        elapsedMs = speechState.elapsedMs,
+                        partialText = speechState.partialText,
+                        onCancel = { viewModel.cancelListening() },
+                        onFinish = { viewModel.finishListening() }
+                    )
+                } else {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1180,6 +1317,7 @@ fun RecordScreen(
                         }
                     }
                 }
+                }
             }
         }
     }
@@ -1213,7 +1351,7 @@ fun RecordScreen(
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
             title = { Text("清空当前内容？") },
-            text = { Text("已输入的文本、标签、心情、天气和未保存的附件都会被清除，且无法恢复。") },
+            text = { Text("已输入的文本、标签、心情、天气、背景音乐和未保存的附件都会被清除，且无法恢复。") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -1294,7 +1432,8 @@ fun RecordScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${formatDraftTime(draft.updatedAt)} · 附件 ${draft.state.attachments.size}",
+                        text = "${formatDraftTime(draft.updatedAt)} · 附件 ${draft.state.attachments.size}" +
+                            (draft.state.music?.let { " · 背景音乐：${it.title}" } ?: ""),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1439,76 +1578,114 @@ fun RecordScreen(
         )
     }
 
-    if (showSpeechDialog) {
-        // 识别完成或出错（isRecording 变 false）且无文本时自动关闭并释放识别器。
-        LaunchedEffect(showSpeechDialog, isRecording, speechTranscript) {
-            if (showSpeechDialog && !isRecording && speechTranscript.isBlank()) {
-                viewModel.stopListening()
-                showSpeechDialog = false
-            }
+    if (showMusicPicker) {
+        val musicHourOfDay = remember(spacetimeAnchor?.timestamp) {
+            val timestamp = spacetimeAnchor?.timestamp?.time ?: System.currentTimeMillis()
+            java.util.Calendar.getInstance().apply { timeInMillis = timestamp }
+                .get(java.util.Calendar.HOUR_OF_DAY)
         }
-        SpeechListeningDialog(
-            transcript = speechTranscript,
-            isRecording = isRecording,
-            onInsert = {
-                val transcript = speechTranscript
-                if (transcript.isNotBlank()) insertAtCursor(transcript)
-                viewModel.clearSpeechTranscript()
-                viewModel.stopListening()
-                showSpeechDialog = false
+        MusicPickerSheet(
+            selectedMusic = selectedMusic,
+            draftText = draftText,
+            tags = tags.toList(),
+            moodPreset = selectedMood,
+            moodScore = moodScore,
+            weatherCode = spacetimeAnchor?.weatherIcon,
+            hourOfDay = musicHourOfDay,
+            onSelectMusic = { music ->
+                viewModel.setMusic(music)
+                Toast.makeText(context, "已设为背景音乐：${music.title}", Toast.LENGTH_SHORT).show()
             },
-            onCancel = {
-                viewModel.stopListening()
-                showSpeechDialog = false
-            }
+            onRemoveMusic = {
+                viewModel.removeMusic()
+                Toast.makeText(context, "已移除背景音乐", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { showMusicPicker = false }
         )
     }
 }
 
 @Composable
-private fun SpeechListeningDialog(
-    transcript: String,
-    isRecording: Boolean,
-    onInsert: () -> Unit,
-    onCancel: () -> Unit
+private fun SpeechDictationBar(
+    phase: SpeechPhase,
+    elapsedMs: Long,
+    partialText: String,
+    onCancel: () -> Unit,
+    onFinish: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onCancel,
-        icon = {
-            Icon(
-                imageVector = Icons.Outlined.Mic,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-        },
-        title = {
-            Text(if (isRecording) "聆听中…" else "识别完成")
-        },
-        text = {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TextButton(
+            onClick = onCancel,
+            modifier = Modifier.heightIn(min = 44.dp)
+        ) {
+            Text("取消", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 4.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (phase == SpeechPhase.PREPARING) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(12.dp),
+                        strokeWidth = 1.5.dp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                }
+                Text(
+                    text = when (phase) {
+                        SpeechPhase.PREPARING -> "正在准备离线语音模型…"
+                        SpeechPhase.LISTENING -> "正在听写 ${formatSpeechDuration(elapsedMs)}"
+                        else -> ""
+                    },
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (phase == SpeechPhase.PREPARING) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Text(
-                text = transcript.ifBlank { "请说话…" },
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (transcript.isBlank()) {
-                    MaterialTheme.colorScheme.onSurfaceVariant
+                text = partialText.ifBlank {
+                    if (phase == SpeechPhase.PREPARING) "首次使用需要几秒准备模型" else "请开始说话，内容会实时显示"
+                },
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+                color = if (partialText.isBlank()) {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                 } else {
                     MaterialTheme.colorScheme.onSurface
-                }
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onInsert,
-                enabled = transcript.isNotBlank()
-            ) {
-                Text("插入")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onCancel) {
-                Text("取消")
-            }
         }
-    )
+        Button(
+            onClick = onFinish,
+            enabled = phase == SpeechPhase.LISTENING,
+            modifier = Modifier.heightIn(min = 44.dp),
+            shape = RoundedCornerShape(AppRadius.chip),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp)
+        ) {
+            Text(
+                text = if (phase == SpeechPhase.PREPARING) "准备中" else "完成",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
 }
 
 @Composable

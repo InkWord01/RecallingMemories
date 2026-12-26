@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.recallingmemories.data.model.AttachmentEntity
+import com.recallingmemories.domain.model.MemoryMusic
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.UUID
 import javax.inject.Inject
@@ -47,7 +48,9 @@ class DraftService @Inject constructor(
         /** 用户选择的天气 code（保留在草稿里，避免切换草稿或重启后丢失）。 */
         val anchorWeather: String? = null,
         /** 用户是否主动修改过时间（自动捕获的当前时间不算有效草稿内容）。 */
-        val anchorEdited: Boolean = false
+        val anchorEdited: Boolean = false,
+        /** 当前记录可选关联的背景音乐；旧版草稿 JSON 缺少该字段时默认为 null。 */
+        val music: MemoryMusic? = null
     ) {
         /**
          * 草稿是否没有用户主动写入的内容。
@@ -56,7 +59,7 @@ class DraftService @Inject constructor(
         val isEmpty: Boolean
             get() = text.isBlank() && attachments.isEmpty() && tags.isEmpty() &&
                 personIds.isEmpty() && mood == null && moodScore == 50f &&
-                anchorWeather == null && !anchorEdited
+                anchorWeather == null && !anchorEdited && music == null
     }
 
     /** 草稿箱中的一条草稿记录。 */

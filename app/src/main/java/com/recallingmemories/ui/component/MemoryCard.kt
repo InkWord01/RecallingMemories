@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.Icon
@@ -124,6 +125,14 @@ fun MemoryCard(
                             icon = Icons.Outlined.People,
                             text = people,
                             contentDescription = "人物"
+                        )
+                    }
+
+                    summary.musicText?.let { music ->
+                        InfoChip(
+                            icon = Icons.Outlined.MusicNote,
+                            text = music,
+                            contentDescription = "背景音乐"
                         )
                     }
 

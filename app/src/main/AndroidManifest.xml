@@ -15,6 +15,14 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
+    <!-- Android 11+ 包可见性：检测并打开四家音乐 App（仅用于背景音乐联动） -->
+    <queries>
+        <package android:name="com.netease.cloudmusic" />
+        <package android:name="com.tencent.qqmusic" />
+        <package android:name="com.kugou.android" />
+        <package android:name="com.luna.music" />
+    </queries>
+
     <application
         android:name=".App"
         android:allowBackup="false"
@@ -92,6 +100,17 @@
         <receiver
             android:name=".service.NotificationReceiver"
             android:exported="false" />
+
+        <!-- 背景音乐：仅读取四家白名单音乐 App 的 MediaSession 歌曲信息，不读取通知内容 -->
+        <service
+            android:name=".service.NowPlayingService"
+            android:label="拾忆 · 正在播放的音乐"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <!-- Widget Receiver -->
         <receiver
