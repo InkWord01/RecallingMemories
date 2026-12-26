@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -79,6 +80,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -97,6 +101,7 @@ import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.DailyPromptProvider
 import com.recallingmemories.domain.model.RecordTemplate
 import com.recallingmemories.domain.usecase.MarkdownFormat
+import com.recallingmemories.domain.usecase.MentionPolicy
 import com.recallingmemories.domain.usecase.TagOperations
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.service.PrivacyConsentManager
@@ -157,6 +162,7 @@ fun RecordScreen(
     val speechTranscript by viewModel.speechTranscript.collectAsState()
     val attachments = viewModel.attachments
     val availablePeople = viewModel.availablePeople
+    val mentionUsages = viewModel.mentionUsages
     val tags = viewModel.tags
     val pinnedTags = viewModel.pinnedTags
     val quickTagCandidates = remember(pinnedTags.toList(), tags.toList()) {
@@ -209,6 +215,8 @@ fun RecordScreen(
     var textFieldValue by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(draftText))
     }
+    val editorFocusRequester = remember { FocusRequester() }
+    var isEditorFocused by remember { mutableStateOf(false) }
 
     // ViewModel 侧被清空、语音转写或外部恢复时同步到输入框，并尽量把光标落在新内容之后。
     LaunchedEffect(draftText) {
@@ -582,6 +590,42 @@ fun RecordScreen(
         onTemplateHandled()
     }
 
+    // 输入 `@` 时的可联想状态：仅在编辑器聚焦且光标收起时生效。
+    val activeMention = remember(textFieldValue.text, textFieldValue.selection, isEditorFocused) {
+        if (!isEditorFocused || !textFieldValue.selection.collapsed) {
+            null
+        } else {
+            MentionPolicy.findActiveMention(textFieldValue.text, textFieldValue.selection.start)
+        }
+    }
+    val availablePeopleSnapshot = availablePeople.toList()
+    val mentionUsagesSnapshot = mentionUsages.toList()
+    val mentionUsageById = remember(mentionUsagesSnapshot) {
+        mentionUsagesSnapshot.associateBy { it.personId }
+    }
+    val mentionSuggestions = remember(activeMention, availablePeopleSnapshot, mentionUsagesSnapshot) {
+        val mention = activeMention ?: return@remember emptyList()
+        MentionPolicy.suggest(
+            people = availablePeopleSnapshot,
+            idOf = { it.id },
+            nameOf = { it.name },
+            usages = mentionUsagesSnapshot,
+            query = mention.query,
+            now = System.currentTimeMillis()
+        )
+    }
+
+    fun selectMention(person: PersonEntity) {
+        val trigger = activeMention ?: return
+        val current = textFieldValue
+        val completion = MentionPolicy.complete(current.text, trigger, person.name)
+        val limited = limitTextFieldValue(TextFieldValue(completion.text, TextRange(completion.cursor)))
+        textFieldValue = limited
+        viewModel.updateDraft(limited.text)
+        viewModel.recordMention(person)
+        runCatching { editorFocusRequester.requestFocus() }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -683,7 +727,9 @@ fun RecordScreen(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 148.dp),
+                        .heightIn(min = 148.dp)
+                        .focusRequester(editorFocusRequester)
+                        .onFocusChanged { isEditorFocused = it.isFocused },
                     placeholder = {
                         Text(
                             text = if (isRecording) "聆听中…" else "此刻在想什么",
@@ -1210,6 +1256,22 @@ fun RecordScreen(
             Spacer(modifier = Modifier.height(16.dp))
         }
     }
+
+        if (activeMention != null) {
+            MentionSuggestionPanel(
+                suggestions = mentionSuggestions,
+                query = activeMention.query,
+                totalPeople = availablePeopleSnapshot.size,
+                usages = mentionUsageById,
+                onSelect = { person -> selectMention(person) },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .imePadding()
+                    .padding(start = AppSpacing.lg, end = AppSpacing.lg, top = 10.dp, bottom = 24.dp)
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth()
+            )
+        }
 
         SnackbarHost(
             hostState = snackbarHostState,

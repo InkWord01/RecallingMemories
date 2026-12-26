@@ -16,6 +16,7 @@ import com.recallingmemories.domain.mapper.MemoryMapper
 import com.recallingmemories.domain.model.Memory
 import com.recallingmemories.domain.model.SpacetimeAnchor
 import com.recallingmemories.domain.model.WeatherOptions
+import com.recallingmemories.domain.usecase.MentionUsage
 import com.recallingmemories.domain.usecase.RecordSavePolicy
 import com.recallingmemories.domain.usecase.SaveMemoryUseCase
 import com.recallingmemories.domain.usecase.VideoAttachmentPolicy
@@ -25,6 +26,7 @@ import com.recallingmemories.service.AudioRecorder
 import com.recallingmemories.service.DraftReferences
 import com.recallingmemories.service.DraftService
 import com.recallingmemories.service.LocationService
+import com.recallingmemories.service.MentionUsageService
 import com.recallingmemories.service.ResolvedLocation
 import com.recallingmemories.service.SpeechService
 import com.recallingmemories.service.TagSettingsService
@@ -60,7 +62,8 @@ class RecordViewModel @Inject constructor(
     private val draftService: DraftService,
     private val speechService: SpeechService,
     private val audioRecorder: AudioRecorder,
-    private val tagSettingsService: TagSettingsService
+    private val tagSettingsService: TagSettingsService,
+    private val mentionUsageService: MentionUsageService
 ) : ViewModel() {
 
     val draftText = mutableStateOf("")
@@ -70,6 +73,8 @@ class RecordViewModel @Inject constructor(
     val moodScore = mutableFloatStateOf(50f)
     val attachments = mutableStateListOf<AttachmentEntity>()
     val availablePeople = mutableStateListOf<PersonEntity>()
+    /** `@人名` 使用统计（使用次数与最近使用时间），用于默认联想排序。 */
+    val mentionUsages = mutableStateListOf<MentionUsage>()
     /** 历史记忆中出现过的标签（按最近使用排序），用于添加标签时一键补全。 */
     val recentTags = mutableStateListOf<String>()
     /** 标签管理中置顶的常用标签，记录页默认标签区优先展示。 */
@@ -155,6 +160,7 @@ class RecordViewModel @Inject constructor(
         loadPeople()
         loadRecentTags()
         loadPinnedTags()
+        loadMentionUsages()
     }
 
     /**
@@ -334,6 +340,20 @@ class RecordViewModel @Inject constructor(
                 pinnedTags.addAll(pinned)
             }
         }
+    }
+
+    private fun loadMentionUsages() {
+        viewModelScope.launch {
+            mentionUsageService.usages.collect { usages ->
+                mentionUsages.clear()
+                mentionUsages.addAll(usages)
+            }
+        }
+    }
+
+    /** 用户在 @ 联想中点选了某个人名：累计使用次数与最近使用时间，供下次默认排序。 */
+    fun recordMention(person: PersonEntity) {
+        mentionUsageService.recordUse(person.id, System.currentTimeMillis())
     }
 
     /** 相机拍照完成后把缓存文件复制到附件目录并加入草稿；无论成功与否都清理缓存临时文件。 */
