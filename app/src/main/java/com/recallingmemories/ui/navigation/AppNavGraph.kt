@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -105,6 +107,8 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
     val currentRoute = navBackStackEntry?.destination?.route
 
     val showBottomBar = currentRoute in tabs.map { it.route }
+    // 键盘弹出时隐藏底部 Tab 栏：既避免被输入法遮挡，也防止页面同时叠加 Tab 占位与输入法 inset 产生双倍底部留白。
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     // 底部 Tab 点击节流：快速连点或页面切换动画期间忽略重复请求，避免重复压栈/恢复状态冲突导致闪退。
     var lastTabClickAt by remember { mutableStateOf(0L) }
 
@@ -155,7 +159,7 @@ fun AppNavGraph(intent: Intent? = null, intentEventId: Long = 0L) {
         // 底部导航栏的 gesture inset 由 BottomNavBar 自行处理。
         contentWindowInsets = WindowInsets.statusBars,
         bottomBar = {
-            if (showBottomBar) {
+            if (showBottomBar && !imeVisible) {
                 Box(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center

@@ -37,7 +37,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -50,6 +52,14 @@ import kotlin.math.roundToInt
 
 /** 当前天气值的来源：自动按本机定位获取 / 用户手动选择。 */
 enum class WeatherSource { NONE, AUTO, MANUAL }
+
+/** 草稿自动保存状态：底栏据此反馈「正在保存 / 已自动保存 HH:mm / 保存失败可重试」。 */
+enum class DraftSaveStatus { IDLE, SAVING, SAVED, FAILED }
+
+data class DraftSaveUiState(
+    val status: DraftSaveStatus = DraftSaveStatus.IDLE,
+    val savedAtMillis: Long? = null
+)
 
 @HiltViewModel
 class RecordViewModel @Inject constructor(
@@ -86,6 +96,10 @@ class RecordViewModel @Inject constructor(
     /** 天气自动获取状态：来源用于决定文案与是否允许自动覆盖；loading 用于展示「正在获取…」。 */
     val weatherSource = mutableStateOf(WeatherSource.NONE)
     val isWeatherLoading = mutableStateOf(false)
+
+    /** 草稿自动保存状态（StateFlow 供底部常驻操作栏展示保存反馈）。 */
+    private val _draftSaveState = MutableStateFlow(DraftSaveUiState())
+    val draftSaveState: StateFlow<DraftSaveUiState> = _draftSaveState.asStateFlow()
 
     /** 当前正在编辑的草稿 id；未决定是否继续旧草稿时为空。 */
     val currentDraftId = mutableStateOf<String?>(null)
@@ -208,7 +222,13 @@ class RecordViewModel @Inject constructor(
         if (spacetimeAnchor.value == null) {
             beginLocationForCurrentDraft()
         } else {
-            spacetimeAnchor.value?.coordinate?.let { (lat, lng) -> maybeAutoFetchWeather(lat, lng) }
+            // 恢复草稿时保留原时间；手动选过天气则不覆盖，否则按已有坐标或系统定位补取本机天气。
+            val coordinate = spacetimeAnchor.value?.coordinate
+            if (coordinate != null) {
+                maybeAutoFetchWeather(coordinate.first, coordinate.second)
+            } else {
+                maybeAutoFetchWeatherFromSystemLocation()
+            }
         }
     }
 
@@ -264,6 +284,11 @@ class RecordViewModel @Inject constructor(
         pendingPersonIds = state.personIds
         selectedPeople.clear()
         resolvePendingPeople()
+        _draftSaveState.value = if (state.isEmpty) {
+            DraftSaveUiState()
+        } else {
+            DraftSaveUiState(DraftSaveStatus.SAVED, System.currentTimeMillis())
+        }
     }
 
     /** 清空内存中的编辑状态，不删除任何已存入草稿箱的记录或附件文件。 */
@@ -280,6 +305,7 @@ class RecordViewModel @Inject constructor(
         pendingPersonIds = emptyList()
         spacetimeAnchor.value = null
         anchorEdited = false
+        _draftSaveState.value = DraftSaveUiState()
     }
 
     /** 恢复草稿时记录的待解析人物id，在人员列表就绪后匹配。 */
@@ -620,7 +646,9 @@ class RecordViewModel @Inject constructor(
 
     fun updateDraft(text: String) {
         // 500 字上限生效：超出截断（UI 计数器在 >450 时变红，但原实现并未真正限制）。
-        draftText.value = limitText(text)
+        val limited = limitText(text)
+        if (draftText.value == limited) return
+        draftText.value = limited
         persistDraft()
     }
 
@@ -629,21 +657,60 @@ class RecordViewModel @Inject constructor(
         draftSaveJob?.cancel()
         val id = currentDraftId.value ?: return false
         val state = buildDraftState()
-        writeDraftState(id, state)
-        refreshDraftList()
-        return !state.isEmpty
+        return try {
+            writeDraftState(id, state)
+            refreshDraftList()
+            _draftSaveState.value = if (state.isEmpty) {
+                DraftSaveUiState()
+            } else {
+                DraftSaveUiState(DraftSaveStatus.SAVED, System.currentTimeMillis())
+            }
+            !state.isEmpty
+        } catch (_: Exception) {
+            _draftSaveState.value = DraftSaveUiState(
+                DraftSaveStatus.FAILED,
+                _draftSaveState.value.savedAtMillis
+            )
+            false
+        }
     }
 
-    /** 立即把当前编辑内容同步落入草稿箱并刷新列表（打开草稿箱前调用）。 */
+    /** 立即把当前编辑内容同步落入草稿箱并刷新列表（离开页面/打开草稿箱前调用）。 */
     fun flushDraftNow() {
         draftSaveJob?.cancel()
         persistCurrentDraftNow()
         refreshDraftList()
     }
 
+    /** 底栏「点此重试」：对当前草稿重新走一次自动保存。 */
+    fun retryDraftSave() {
+        if (pendingResumeDraft.value != null) return
+        val state = buildDraftState()
+        _draftSaveState.value = if (state.isEmpty) {
+            DraftSaveUiState()
+        } else {
+            DraftSaveUiState(DraftSaveStatus.SAVING, _draftSaveState.value.savedAtMillis)
+        }
+        persistDraft()
+    }
+
     private fun persistCurrentDraftNow() {
         val id = currentDraftId.value ?: return
-        writeDraftState(id, buildDraftState())
+        if (pendingResumeDraft.value != null) return
+        val state = buildDraftState()
+        try {
+            writeDraftState(id, state)
+            _draftSaveState.value = if (state.isEmpty) {
+                DraftSaveUiState()
+            } else {
+                DraftSaveUiState(DraftSaveStatus.SAVED, System.currentTimeMillis())
+            }
+        } catch (_: Exception) {
+            _draftSaveState.value = DraftSaveUiState(
+                DraftSaveStatus.FAILED,
+                _draftSaveState.value.savedAtMillis
+            )
+        }
     }
 
     private fun writeDraftState(id: String, state: DraftService.DraftState) {
@@ -678,7 +745,13 @@ class RecordViewModel @Inject constructor(
         if (spacetimeAnchor.value == null) {
             beginLocationForCurrentDraft()
         } else {
-            spacetimeAnchor.value?.coordinate?.let { (lat, lng) -> maybeAutoFetchWeather(lat, lng) }
+            // 恢复草稿时保留原时间；手动选过天气则不覆盖，否则按已有坐标或系统定位补取本机天气。
+            val coordinate = spacetimeAnchor.value?.coordinate
+            if (coordinate != null) {
+                maybeAutoFetchWeather(coordinate.first, coordinate.second)
+            } else {
+                maybeAutoFetchWeatherFromSystemLocation()
+            }
         }
         return true
     }
@@ -1164,16 +1237,36 @@ class RecordViewModel @Inject constructor(
         )
     }
 
-    /** 把当前草稿状态序列化落盘；默认 300ms 防抖并在 IO 线程写入。 */
+    /** 把当前草稿状态序列化落盘；默认 300ms 防抖并在 IO 线程写入，同时更新自动保存状态。 */
     private fun persistDraft() {
         val id = currentDraftId.value ?: return
         if (pendingResumeDraft.value != null) return
         val state = buildDraftState()
+        val hasContent = !state.isEmpty
         draftSaveJob?.cancel()
+        _draftSaveState.value = if (hasContent) {
+            DraftSaveUiState(DraftSaveStatus.SAVING, _draftSaveState.value.savedAtMillis)
+        } else {
+            DraftSaveUiState()
+        }
         draftSaveJob = viewModelScope.launch {
-            delay(DRAFT_DEBOUNCE_MS)
-            withContext(Dispatchers.IO) { writeDraftState(id, state) }
-            refreshDraftList()
+            try {
+                delay(DRAFT_DEBOUNCE_MS)
+                withContext(Dispatchers.IO) { writeDraftState(id, state) }
+                refreshDraftList()
+                _draftSaveState.value = if (hasContent) {
+                    DraftSaveUiState(DraftSaveStatus.SAVED, System.currentTimeMillis())
+                } else {
+                    DraftSaveUiState()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _draftSaveState.value = DraftSaveUiState(
+                    DraftSaveStatus.FAILED,
+                    _draftSaveState.value.savedAtMillis
+                )
+            }
         }
     }
 
@@ -1246,6 +1339,7 @@ class RecordViewModel @Inject constructor(
                         draftService.setActiveDraftId(newDraftId)
                     }
                     refreshDraftList()
+                    _draftSaveState.value = DraftSaveUiState()
                     beginLocationForCurrentDraft()
                     onSaved(memoryId.toString())
                 } else {

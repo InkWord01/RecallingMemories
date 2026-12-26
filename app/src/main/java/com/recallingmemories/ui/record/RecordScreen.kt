@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,7 +48,9 @@ import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Redo
 import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.Undo
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.AlertDialog
@@ -57,6 +60,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -70,6 +74,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -80,11 +85,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -95,13 +102,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.recallingmemories.data.model.AttachmentEntity
 import com.recallingmemories.data.model.PersonEntity
 import com.recallingmemories.domain.model.Attachment
 import com.recallingmemories.domain.model.DailyPromptProvider
 import com.recallingmemories.domain.model.RecordTemplate
+import com.recallingmemories.domain.usecase.EditHistory
 import com.recallingmemories.domain.usecase.MarkdownFormat
 import com.recallingmemories.domain.usecase.MentionPolicy
+import com.recallingmemories.domain.usecase.RecordTextEditPolicy
+import com.recallingmemories.domain.usecase.RecordTextSnapshot
 import com.recallingmemories.domain.usecase.TagOperations
 import com.recallingmemories.service.AttachmentStore
 import com.recallingmemories.service.PrivacyConsentManager
@@ -133,11 +146,11 @@ import com.recallingmemories.ui.theme.AppRadius
 import com.recallingmemories.ui.theme.AppSpacing
 import kotlinx.coroutines.launch
 import java.io.File
+import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.util.Date
+import java.util.Locale
 import java.util.UUID
-
-private const val KEY_PROMPT_COLLAPSED_DAY = "collapsed_day"
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -170,7 +183,7 @@ fun RecordScreen(
             pinned = pinnedTags.toList(),
             defaults = listOf("午后", "顿悟", "激动", "平静", "怅然"),
             selected = tags.toList(),
-            limit = 8
+            limit = 3
         )
     }
     val savedDrafts by viewModel.savedDrafts
@@ -182,19 +195,15 @@ fun RecordScreen(
     val isWeatherLoading = viewModel.isWeatherLoading.value
     val isAudioRecording by viewModel.isAudioRecording
     val audioElapsedMs by viewModel.audioElapsedMs
+    val draftSaveState by viewModel.draftSaveState.collectAsState()
 
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val todayPrompt = remember { DailyPromptProvider.promptForDate(LocalDate.now()) }
-    val todayEpochDay = remember { LocalDate.now().toEpochDay() }
-    val promptPrefs = remember(context) {
-        context.getSharedPreferences("daily_prompt_prefs", Context.MODE_PRIVATE)
-    }
-    // 每天默认展开一次；用户当天手动收起后记住选择，次日重新展开，不长期打扰输入。
-    var promptExpanded by rememberSaveable {
-        mutableStateOf(promptPrefs.getLong(KEY_PROMPT_COLLAPSED_DAY, Long.MIN_VALUE) != todayEpochDay)
-    }
+    // 今日一问默认收起成单行，把首屏空间留给输入与标签/心情/天气/附件；需要时点「展开」。
+    var promptExpanded by rememberSaveable { mutableStateOf(false) }
+    var emptySaveHint by remember { mutableStateOf(false) }
     var showPeoplePicker by rememberSaveable { mutableStateOf(false) }
     var showAddTagSheet by rememberSaveable { mutableStateOf(false) }
     var showEmojiPicker by rememberSaveable { mutableStateOf(false) }
@@ -216,13 +225,108 @@ fun RecordScreen(
         mutableStateOf(TextFieldValue(draftText))
     }
     val editorFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
     var isEditorFocused by remember { mutableStateOf(false) }
+    val editHistory = remember {
+        EditHistory<RecordTextSnapshot>(
+            maxSteps = RecordTextEditPolicy.MAX_UNDO_STEPS,
+            coalesceWindowMs = 800L
+        ).apply {
+            reset(
+                RecordTextSnapshot(
+                    text = textFieldValue.text,
+                    selectionStart = textFieldValue.selection.start,
+                    selectionEnd = textFieldValue.selection.max
+                )
+            )
+        }
+    }
 
-    // ViewModel 侧被清空、语音转写或外部恢复时同步到输入框，并尽量把光标落在新内容之后。
+    // 离开记录页或切到后台时立即把当前草稿写入草稿箱，避免防抖窗口内丢内容。
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.flushDraftNow()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.flushDraftNow()
+        }
+    }
+
+    // ViewModel 侧被清空、模板恢复或外部切换草稿时同步到输入框，并重置撤销历史。
     LaunchedEffect(draftText) {
         if (draftText != textFieldValue.text) {
-            textFieldValue = syncTextFieldValue(textFieldValue, draftText)
+            val synced = syncTextFieldValue(textFieldValue, draftText)
+            textFieldValue = synced
+            editHistory.reset(
+                RecordTextSnapshot(
+                    text = synced.text,
+                    selectionStart = synced.selection.start,
+                    selectionEnd = synced.selection.max
+                )
+            )
+            emptySaveHint = false
         }
+    }
+
+    LaunchedEffect(isSaving, draftSaveState.status) {
+        if (draftSaveState.status == DraftSaveStatus.SAVED || (draftSaveState.status == DraftSaveStatus.IDLE && !isSaving)) {
+            emptySaveHint = false
+        }
+    }
+
+    fun applyEditorValue(newValue: TextFieldValue, forceIsolated: Boolean = false) {
+        val limited = limitTextFieldValue(newValue)
+        val oldText = textFieldValue.text
+        if (limited.text != oldText) {
+            val coalesceKey = if (forceIsolated) {
+                null
+            } else {
+                RecordTextEditPolicy.coalesceKey(oldText, limited.text)
+            }
+            val start = limited.selection.start.coerceIn(0, limited.text.length)
+            val end = limited.selection.max.coerceIn(start, limited.text.length)
+            editHistory.commit(
+                RecordTextSnapshot(limited.text, start, end),
+                coalesceKey = coalesceKey,
+                now = System.currentTimeMillis()
+            )
+            textFieldValue = limited
+            viewModel.updateDraft(limited.text)
+            emptySaveHint = false
+        } else if (limited.selection != textFieldValue.selection || limited.composition != textFieldValue.composition) {
+            textFieldValue = limited
+        }
+    }
+
+    fun handleInputChange(newValue: TextFieldValue) {
+        applyEditorValue(newValue)
+    }
+
+    fun undoEdit() {
+        val snapshot = editHistory.undo() ?: return
+        val restored = TextFieldValue(
+            text = snapshot.text,
+            selection = TextRange(snapshot.selectionStart, snapshot.selectionEnd)
+        )
+        textFieldValue = restored
+        viewModel.updateDraft(snapshot.text)
+        emptySaveHint = false
+    }
+
+    fun redoEdit() {
+        val snapshot = editHistory.redo() ?: return
+        val restored = TextFieldValue(
+            text = snapshot.text,
+            selection = TextRange(snapshot.selectionStart, snapshot.selectionEnd)
+        )
+        textFieldValue = restored
+        viewModel.updateDraft(snapshot.text)
+        emptySaveHint = false
     }
 
     fun insertAtCursor(insert: String) {
@@ -231,9 +335,7 @@ fun RecordScreen(
         val end = current.selection.max.coerceIn(start, current.text.length)
         val replaced = current.text.replaceRange(start, end, insert)
         val cursor = (start + insert.length).coerceAtMost(replaced.length)
-        val limited = limitTextFieldValue(TextFieldValue(replaced, TextRange(cursor)))
-        textFieldValue = limited
-        viewModel.updateDraft(limited.text)
+        applyEditorValue(TextFieldValue(replaced, TextRange(cursor)), forceIsolated = true)
     }
 
     /** B / I 按钮：已选文字时成对包裹或取消，光标收起时插入空标记对并高亮按钮，不再裸插星号。 */
@@ -245,25 +347,20 @@ fun RecordScreen(
             selectionEnd = current.selection.max,
             style = style
         )
-        val limited = limitTextFieldValue(
-            TextFieldValue(result.text, TextRange(result.selectionStart, result.selectionEnd))
+        applyEditorValue(
+            TextFieldValue(result.text, TextRange(result.selectionStart, result.selectionEnd)),
+            forceIsolated = true
         )
-        textFieldValue = limited
-        viewModel.updateDraft(limited.text)
     }
 
     fun setPromptCardExpanded(expanded: Boolean) {
         promptExpanded = expanded
-        promptPrefs.edit().apply {
-            if (expanded) remove(KEY_PROMPT_COLLAPSED_DAY) else putLong(KEY_PROMPT_COLLAPSED_DAY, todayEpochDay)
-        }.apply()
     }
 
     fun replaceDraftText(rawText: String, cursorPosition: Int) {
         val limitedText = RecordViewModel.limitText(rawText)
         val safeCursor = cursorPosition.coerceIn(0, limitedText.length)
-        viewModel.updateDraft(rawText)
-        textFieldValue = TextFieldValue(limitedText, TextRange(safeCursor))
+        applyEditorValue(TextFieldValue(limitedText, TextRange(safeCursor)), forceIsolated = true)
     }
 
     fun applyTemplate(template: RecordTemplate) {
@@ -619,9 +716,10 @@ fun RecordScreen(
         val trigger = activeMention ?: return
         val current = textFieldValue
         val completion = MentionPolicy.complete(current.text, trigger, person.name)
-        val limited = limitTextFieldValue(TextFieldValue(completion.text, TextRange(completion.cursor)))
-        textFieldValue = limited
-        viewModel.updateDraft(limited.text)
+        applyEditorValue(
+            TextFieldValue(completion.text, TextRange(completion.cursor)),
+            forceIsolated = true
+        )
         viewModel.recordMention(person)
         runCatching { editorFocusRequester.requestFocus() }
     }
@@ -631,6 +729,7 @@ fun RecordScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .recappBackground()
+                .imePadding()
         ) {
             RecordHeader(
                 onSearchClick = onNavigateToSearch,
@@ -650,6 +749,22 @@ fun RecordScreen(
                                 showMoreMenu = false
                                 viewModel.flushDraftNow()
                                 showDraftBox = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("保存并分享") },
+                            onClick = {
+                                showMoreMenu = false
+                                if (!canSave) {
+                                    Toast.makeText(context, "请先写下内容再分享", Toast.LENGTH_SHORT).show()
+                                } else if (!isSaving) {
+                                    viewModel.save(
+                                        onSaved = { memoryId -> onShareMemory(memoryId) },
+                                        onError = { message ->
+                                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                        }
+                                    )
+                                }
                             }
                         )
                         DropdownMenuItem(
@@ -684,20 +799,69 @@ fun RecordScreen(
                 }
             )
 
+// 单屏创作台：日期/位置与今日一问收成短条，输入框 + 紧凑补充信息面板在同一屏内完成；
+        // 外层保留滚动兜底（小屏/大字体/已添加附件变多时），默认首屏无需滚动即可填报并提交。
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = AppSpacing.lg)
         ) {
-            DateTimeCard(
-                initialTimestamp = spacetimeAnchor?.timestamp?.time ?: System.currentTimeMillis(),
-                onTimestampChanged = { timestamp ->
-                    viewModel.updateTimestamp(timestamp)
-                }
-            )
+            Spacer(modifier = Modifier.height(4.dp))
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DateTimeCard(
+                    initialTimestamp = spacetimeAnchor?.timestamp?.time ?: System.currentTimeMillis(),
+                    onTimestampChanged = { timestamp -> viewModel.updateTimestamp(timestamp) },
+                    compact = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    onClick = { showLocationSheet = true },
+                    modifier = Modifier.heightIn(min = 44.dp),
+                    shape = RoundedCornerShape(AppRadius.chip),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.LocationOn,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        val hasLocation = !spacetimeAnchor?.locationName.isNullOrBlank()
+                        Text(
+                            text = when {
+                                isLocationLoading -> "定位中"
+                                hasLocation -> spacetimeAnchor?.locationName.orEmpty()
+                                else -> "位置"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (hasLocation) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 96.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
 
             TodayPromptCard(
                 prompt = todayPrompt,
@@ -707,553 +871,316 @@ fun RecordScreen(
                 onTemplateSelected = { template -> applyTemplate(template) }
             )
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // 此刻 - 文本输入区（一张纸面卡片 + 发丝线，去掉斜体占位符与彩色底）
-            SectionLabel(title = "此刻")
-
+            // 此刻 - 输入框与格式工具放在同一张纸面卡片里，减少独立分区占用。
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(AppRadius.card),
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                OutlinedTextField(
-                    value = textFieldValue,
-                    onValueChange = { newValue ->
-                        val limited = limitTextFieldValue(newValue)
-                        textFieldValue = limited
-                        viewModel.updateDraft(limited.text)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 148.dp)
-                        .focusRequester(editorFocusRequester)
-                        .onFocusChanged { isEditorFocused = it.isFocused },
-                    placeholder = {
-                        Text(
-                            text = if (isRecording) "聆听中…" else "此刻在想什么",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            style = MaterialTheme.typography.bodyLarge
-                        )
-                    },
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 28.sp),
-                    visualTransformation = MarkdownVisualTransformation,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        unfocusedBorderColor = Color.Transparent,
-                        focusedBorderColor = Color.Transparent,
-                        disabledBorderColor = Color.Transparent,
-                        errorBorderColor = Color.Transparent,
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        cursorColor = MaterialTheme.colorScheme.primary,
-                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface
-                    )
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 2.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "$charCount / 500",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (charCount > 450) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row {
-                    IconButton(
-                        onClick = { applyInlineFormat(MarkdownFormat.InlineStyle.BOLD) },
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.FormatBold,
-                            contentDescription = if (isBoldActive) "取消加粗" else "加粗",
-                            tint = if (isBoldActive) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                            },
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = { applyInlineFormat(MarkdownFormat.InlineStyle.ITALIC) },
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.FormatItalic,
-                            contentDescription = if (isItalicActive) "取消斜体" else "斜体",
-                            tint = if (isItalicActive) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                            },
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = { insertAtCursor("\n- ") },
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.FormatListBulleted,
-                            contentDescription = "插入列表",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = { showEmojiPicker = true },
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.EmojiEmotions,
-                            contentDescription = "插入表情",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
-
-            // 标签区
-            Spacer(modifier = Modifier.height(18.dp))
-            SectionLabel(title = "标签")
-
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                tags.forEach { tag ->
-                    Surface(
-                        onClick = { viewModel.removeTag(tag) },
-                        shape = RoundedCornerShape(AppRadius.chip),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = textFieldValue,
+                        onValueChange = { newValue -> handleInputChange(newValue) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 128.dp)
+                            .focusRequester(editorFocusRequester)
+                            .onFocusChanged { isEditorFocused = it.isFocused },
+                        placeholder = {
                             Text(
-                                text = tag,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
+                                text = if (isRecording) "聆听中…" else "此刻在想什么",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                style = MaterialTheme.typography.bodyLarge
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = "移除标签 $tag",
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                    }
-                }
-
-                quickTagCandidates.forEach { tag ->
-                    val isPinned = tag in pinnedTags
-                    Surface(
-                        onClick = { viewModel.addTag(tag) },
-                        shape = RoundedCornerShape(AppRadius.chip),
-                        color = if (isPinned) {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        } else {
-                            Color.Transparent
                         },
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        border = if (isPinned) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (isPinned) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Star,
-                                    contentDescription = "已置顶",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                            }
-                            Text(
-                                text = tag,
-                                fontSize = 13.sp
-                            )
-                        }
-                    }
-                }
-
-                Surface(
-                    onClick = { showAddTagSheet = true },
-                    shape = RoundedCornerShape(AppRadius.chip),
-                    color = Color.Transparent,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp),
+                        visualTransformation = MarkdownVisualTransformation,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            unfocusedBorderColor = Color.Transparent,
+                            focusedBorderColor = Color.Transparent,
+                            disabledBorderColor = Color.Transparent,
+                            errorBorderColor = Color.Transparent,
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            cursorColor = MaterialTheme.colorScheme.primary,
+                            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            unfocusedTextColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    )
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                    )
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
+                            .padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "添加标签",
-                            fontSize = 13.sp
+                            text = "$charCount / 500",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (charCount > 450) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 4.dp)
                         )
-                    }
-                }
-            }
-
-            // 心情
-            Spacer(modifier = Modifier.height(18.dp))
-            SectionLabel(title = "心情")
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                viewModel.moodOptions.forEach { mood ->
-                    val selected = selectedMood == mood
-                    Surface(
-                        onClick = { viewModel.toggleMood(mood) },
-                        shape = RoundedCornerShape(AppRadius.chip),
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                            } else {
-                                MaterialTheme.colorScheme.outlineVariant
-                            }
-                        ),
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            Color.Transparent
-                        },
-                        contentColor = if (selected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    ) {
-                        Text(
-                            text = mood,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            fontSize = 13.sp,
-                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal
-                        )
-                    }
-                }
-            }
-
-            // 心情滑块
-            Spacer(modifier = Modifier.height(16.dp))
-            MoodSlider(
-                moodScore = moodScore,
-                onMoodChanged = { viewModel.updateMoodScore(it) }
-            )
-
-            // 天气：进入记录页按本机定位自动获取，点选标签可随时手改，也可点「自动获取」重新拉取
-            Spacer(modifier = Modifier.height(18.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "天气",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    when {
-                        isWeatherLoading -> {
-                            Text(
-                                text = "正在获取本机天气…",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                        Spacer(modifier = Modifier.weight(1f))
+                        IconButton(
+                            onClick = { applyInlineFormat(MarkdownFormat.InlineStyle.BOLD) },
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.FormatBold,
+                                contentDescription = if (isBoldActive) "取消加粗" else "加粗",
+                                tint = if (isBoldActive) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                                },
+                                modifier = Modifier.size(20.dp)
                             )
                         }
-                        else -> {
-                            val statusText = when {
-                                weatherSource == WeatherSource.AUTO -> "已按定位获取"
-                                weatherSource == WeatherSource.MANUAL -> "已手动选择"
-                                else -> null
-                            }
-                            if (statusText != null) {
-                                Text(
-                                    text = statusText,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.width(2.dp))
-                            }
-                            TextButton(
-                                onClick = { requestAutoWeather() },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                modifier = Modifier.height(28.dp)
-                            ) {
-                                Text(
-                                    text = if (weatherSource == WeatherSource.AUTO) "刷新" else "自动获取",
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            }
+                        IconButton(
+                            onClick = { applyInlineFormat(MarkdownFormat.InlineStyle.ITALIC) },
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.FormatItalic,
+                                contentDescription = if (isItalicActive) "取消斜体" else "斜体",
+                                tint = if (isItalicActive) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                                },
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { insertAtCursor("\n- ") },
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.FormatListBulleted,
+                                contentDescription = "插入列表",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { showEmojiPicker = true },
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.EmojiEmotions,
+                                contentDescription = "插入表情",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
                 }
             }
-            WeatherSelector(
-                selectedCode = spacetimeAnchor?.weatherIcon,
-                onToggle = { viewModel.toggleWeather(it) }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            RecordMetaPanel(
+                selectedPeople = selectedPeople.toList(),
+                onRemovePerson = { person -> viewModel.removePerson(person) },
+                onOpenPeoplePicker = { showPeoplePicker = true },
+                tags = tags.toList(),
+                pinnedTags = pinnedTags.toSet(),
+                quickTagCandidates = quickTagCandidates,
+                onRemoveTag = { tag -> viewModel.removeTag(tag) },
+                onAddTag = { tag -> viewModel.addTag(tag) },
+                onOpenAddTagSheet = { showAddTagSheet = true },
+                moodOptions = viewModel.moodOptions,
+                selectedMood = selectedMood,
+                moodScore = moodScore,
+                onToggleMood = { mood -> viewModel.toggleMood(mood) },
+                onMoodScoreChanged = { score -> viewModel.updateMoodScore(score) },
+                weatherCode = spacetimeAnchor?.weatherIcon,
+                weatherSource = weatherSource,
+                isWeatherLoading = isWeatherLoading,
+                onToggleWeather = { code -> viewModel.toggleWeather(code) },
+                onRequestAutoWeather = { requestAutoWeather() },
+                attachments = attachments.map { it.toDomainAttachment() },
+                onAttachmentClick = { domainAttachment ->
+                    if (domainAttachment.kind == Attachment.Kind.VIDEO) {
+                        val file = AttachmentStore.resolveFile(domainAttachment.path)
+                        if (!VideoSupport.openWithSystemPlayer(context, file)) {
+                            Toast.makeText(context, "无法打开视频，文件可能已被移除", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
+                onRemoveAttachment = { domainAttachment ->
+                    attachments.firstOrNull { it.id == domainAttachment.id.toString() }
+                        ?.let { viewModel.removeAttachment(it) }
+                },
+                onCameraClick = { launchCamera() },
+                onPhotoClick = { photoPickerLauncher.launch("image/*") },
+                onAudioRecordClick = { pendingRecordAction = true },
+                onSpeechClick = { pendingAudioAction = true },
+                onVideoRecordClick = { launchVideoRecorder() },
+                onVideoPickClick = { videoPickerLauncher.launch("video/*") }
             )
 
-            // 附件选项
-            Spacer(modifier = Modifier.height(18.dp))
-            SectionLabel(title = "附件")
+            Spacer(modifier = Modifier.height(8.dp))
+        }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AttachmentOptionCard(
-                        icon = Icons.Outlined.CameraAlt,
-                        title = "拍照",
-                        hint = "直接拍一张",
-                        onClick = { launchCamera() },
-                        modifier = Modifier.weight(1f)
-                    )
-                    AttachmentOptionCard(
-                        icon = Icons.Outlined.AddPhotoAlternate,
-                        title = "照片",
-                        hint = "相册多选",
-                        onClick = { photoPickerLauncher.launch("image/*") },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AttachmentOptionCard(
-                        icon = Icons.Outlined.LocationOn,
-                        title = "位置",
-                        hint = locationHint,
-                        onClick = { showLocationSheet = true },
-                        modifier = Modifier.weight(1f)
-                    )
-                    AttachmentOptionCard(
-                        icon = Icons.Outlined.GraphicEq,
-                        title = "录音",
-                        hint = "保存语音附件",
-                        onClick = { pendingRecordAction = true },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AttachmentOptionCard(
-                        icon = Icons.Outlined.Mic,
-                        title = "语音",
-                        hint = "说出感受转文字",
-                        onClick = { pendingAudioAction = true },
-                        modifier = Modifier.weight(1f)
-                    )
-                    AttachmentOptionCard(
-                        icon = Icons.Outlined.Person,
-                        title = "人物",
-                        hint = if (selectedPeople.isEmpty()) "和谁一起" else "${selectedPeople.size}人同行",
-                        onClick = { showPeoplePicker = true },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AttachmentOptionCard(
-                        icon = Icons.Outlined.Videocam,
-                        title = "录像",
-                        hint = "最长 60 秒",
-                        onClick = { launchVideoRecorder() },
-                        modifier = Modifier.weight(1f)
-                    )
-                    AttachmentOptionCard(
-                        icon = Icons.Outlined.VideoLibrary,
-                        title = "视频",
-                        hint = "相册选择",
-                        onClick = { videoPickerLauncher.launch("video/*") },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            // 已选人物（点击可移除）
-            if (selectedPeople.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(12.dp))
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    selectedPeople.forEach { person ->
-                        Surface(
-                            onClick = { viewModel.removePerson(person) },
-                            shape = RoundedCornerShape(AppRadius.chip),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(start = 10.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                AvatarView(name = person.name, modifier = Modifier.size(20.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = person.name,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Icon(
-                                    imageVector = Icons.Outlined.Close,
-                                    contentDescription = "移除 ${person.name}",
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 附件预览
-            if (attachments.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(22.dp))
-                SectionLabel(title = "已添加附件")
-                ThumbnailGrid(
-                    attachments = attachments.map { it.toDomainAttachment() },
+        // 常驻底部操作栏：单手拇指可达；键盘弹出时随内容区一起上移，输入框与保存始终可见。
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.background,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(if (attachments.size == 1) 220.dp else 180.dp),
-                    onThumbnailClick = { domainAttachment ->
-                        if (domainAttachment.kind == Attachment.Kind.VIDEO) {
-                            val file = AttachmentStore.resolveFile(domainAttachment.path)
-                            if (!VideoSupport.openWithSystemPlayer(context, file)) {
-                                Toast.makeText(context, "无法打开视频，文件可能已被移除", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    },
-                    onRemoveClick = { domainAttachment ->
-                        // 按 id 找回对应的实体并删除（含磁盘文件）。
-                        attachments.firstOrNull { it.id.toString() == domainAttachment.id.toString() }
-                            ?.let { viewModel.removeAttachment(it) }
+                        .height(56.dp)
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { undoEdit() },
+                        enabled = editHistory.canUndo,
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Undo,
+                            contentDescription = "撤销",
+                            tint = if (editHistory.canUndo) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            // 保存按钮
-            Button(
-                onClick = {
-                    viewModel.save(
-                        onSaved = { memoryId ->
-                            scope.launch {
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                val result = snackbarHostState.showSnackbar(
-                                    message = "已保存到时光，可继续补充同一条记忆",
-                                    actionLabel = "继续补充",
-                                    withDismissAction = true,
-                                    duration = SnackbarDuration.Long
-                                )
-                                if (result == SnackbarResult.ActionPerformed) {
-                                    onContinueEditMemory(memoryId)
+                    IconButton(
+                        onClick = { redoEdit() },
+                        enabled = editHistory.canRedo,
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Redo,
+                            contentDescription = "重做",
+                            tint = if (editHistory.canRedo) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    val savedTimeText = remember(draftSaveState.savedAtMillis) {
+                        draftSaveState.savedAtMillis?.let { millis ->
+                            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(millis))
+                        }
+                    }
+                    val statusText = when {
+                        emptySaveHint -> "先写文字，或添加照片/语音"
+                        draftSaveState.status == DraftSaveStatus.SAVING -> "正在保存…"
+                        draftSaveState.status == DraftSaveStatus.SAVED -> "已自动保存 ${savedTimeText.orEmpty()}"
+                        draftSaveState.status == DraftSaveStatus.FAILED -> "保存失败 · 点此重试"
+                        else -> "草稿自动保存"
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 44.dp)
+                            .then(
+                                if (draftSaveState.status == DraftSaveStatus.FAILED && !emptySaveHint) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(AppRadius.chip))
+                                        .clickable { viewModel.retryDraftSave() }
+                                } else {
+                                    Modifier
                                 }
+                            )
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (draftSaveState.status == DraftSaveStatus.SAVING && !emptySaveHint) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(12.dp),
+                                    strokeWidth = 1.5.dp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
                             }
-                        },
-                        onError = { message -> Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
-                    )
-                },
-                enabled = canSave && !isSaving,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp),
-                shape = RoundedCornerShape(AppRadius.chip),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
-            ) {
-                if (isSaving) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "保存中…",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                } else {
-                    Text(
-                        text = "保存此刻",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-
-            // 次要操作
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 14.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = {
-                    val saved = viewModel.saveDraft()
-                    Toast.makeText(
-                        context,
-                        if (saved) "已存入草稿箱" else "还没有可保存的内容",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }) {
-                    Text("存草稿", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Spacer(modifier = Modifier.width(20.dp))
-                TextButton(onClick = { showClearConfirm = true }) {
-                    Text("重写", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Spacer(modifier = Modifier.width(20.dp))
-                TextButton(
-                    enabled = !isSaving,
-                    onClick = {
-                        if (!canSave) {
-                            Toast.makeText(context, "请先写下内容再分享", Toast.LENGTH_SHORT).show()
-                        } else {
+                            Text(
+                                text = statusText,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                color = when {
+                                    emptySaveHint -> MaterialTheme.colorScheme.error
+                                    draftSaveState.status == DraftSaveStatus.FAILED -> MaterialTheme.colorScheme.error
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            if (!canSave) {
+                                emptySaveHint = true
+                                runCatching { editorFocusRequester.requestFocus() }
+                                keyboardController?.show()
+                                return@Button
+                            }
                             viewModel.save(
                                 onSaved = { memoryId ->
-                                    onShareMemory(memoryId)
+                                    scope.launch {
+                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                        val result = snackbarHostState.showSnackbar(
+                                            message = "已保存到时光，可继续补充同一条记忆",
+                                            actionLabel = "继续补充",
+                                            withDismissAction = true,
+                                            duration = SnackbarDuration.Long
+                                        )
+                                        if (result == SnackbarResult.ActionPerformed) {
+                                            onContinueEditMemory(memoryId)
+                                        }
+                                    }
                                 },
                                 onError = { message ->
                                     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                                 }
                             )
+                        },
+                        enabled = !isSaving,
+                        modifier = Modifier.heightIn(min = 44.dp),
+                        shape = RoundedCornerShape(AppRadius.chip),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        if (isSaving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(text = "保存中…", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        } else {
+                            Text(text = "保存此刻", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         }
                     }
-                ) {
-                    Text("分享", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 
@@ -1267,7 +1194,7 @@ fun RecordScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .imePadding()
-                    .padding(start = AppSpacing.lg, end = AppSpacing.lg, top = 10.dp, bottom = 24.dp)
+                    .padding(start = AppSpacing.lg, end = AppSpacing.lg, top = 10.dp, bottom = 72.dp)
                     .widthIn(max = 560.dp)
                     .fillMaxWidth()
             )
@@ -1277,7 +1204,8 @@ fun RecordScreen(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .imePadding()
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 70.dp)
         )
     }
 
